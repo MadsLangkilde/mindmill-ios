@@ -1,0 +1,181 @@
+import Foundation
+
+/// A factory's board as the Mac shows it (`factory.board`): its lanes, what's in main, and what it does now.
+public struct FactoryBoard: Equatable, Sendable {
+    public struct MainState: Equatable, Sendable {
+        public var branch: String
+        public var inMain: [Int]
+        public var waiting: [Int]
+        public var branchOnly: [Int]
+        public var text: String
+    }
+
+    public struct Lane: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var title: String
+        public var caption: String
+        public var count: Int
+        public var cards: [Card]
+        public var empty: String
+        public var more: Int
+
+        public var needsYou: Bool { id == FactoryBoard.needsYouLane }
+    }
+
+    public struct Card: Equatable, Sendable, Identifiable {
+        public var workItem: Int
+        public var title: String
+        public var scope: String
+        /// `task`: the factory works or worked on it; `next`: it would take it.
+        public var kind: String
+        public var lane: String
+        public var bug: Bool
+        public var url: String?
+        public var strategy: String?
+        public var now: String?
+        public var outcome: String?
+        public var busy: Bool
+        public var active: Bool
+        public var session: String?
+        public var sessionTitle: String?
+        public var helpers: Int
+        public var questions: Int
+        public var unassigned: Bool
+        public var continues: Bool
+        public var started: Double?
+        public var waits: Waits?
+        public var landing: Landing?
+
+        public var id: Int { workItem }
+        public var isTask: Bool { kind == "task" }
+
+        /// The line under the title: why it needs the user, else what it does now.
+        public var line: String? {
+            if let w = waits { return w.kind == "blocked" ? w.title : "Asks: \(w.text)" }
+            return now
+        }
+    }
+
+    /// Why a card needs the user: a factory question, a question its session ended with, or something it was refused.
+    public struct Waits: Equatable, Sendable {
+        public var kind: String
+        public var text: String
+        public var options: [String]
+        public var question: String?
+
+        public var title: String {
+            switch kind {
+            case "question": return "The factory asks you"
+            case "blocked": return "It needs your OK"
+            default: return "Its session asks you"
+            }
+        }
+    }
+
+    public static let needsYouLane = "needsYou"
+    public static let laneOrder = ["upNext", "working", needsYouLane, "review", "done"]
+
+    public var id: String
+    public var name: String
+    public var status: String
+    public var summary: String
+    public var delivers: String
+    public var main: MainState
+    public var lanes: [Lane]
+    public var checkedAt: Double?
+
+    public func lane(_ id: String) -> Lane? { lanes.first { $0.id == id } }
+    public func card(_ workItem: Int) -> Card? { lanes.lazy.flatMap(\.cards).first { $0.workItem == workItem } }
+    public var needsYou: Int { lane(FactoryBoard.needsYouLane)?.count ?? 0 }
+
+    public static func parse(_ o: JSONObject) -> FactoryBoard {
+        let f = o.obj("factory")
+        let main = o.obj("main")
+        func ints(_ key: String) -> [Int] { (main?[key]?.array ?? []).compactMap { $0.text.flatMap { Int($0) } } }
+        func rank(_ id: String) -> Int { laneOrder.firstIndex(of: id) ?? laneOrder.count }
+        let lanes = o.objects("lanes").map(lane).enumerated()
+            .sorted { (rank($0.element.id), $0.offset) < (rank($1.element.id), $1.offset) }
+            .map(\.element)
+        return FactoryBoard(
+            id: f.text("id") ?? "", name: f.string("name") ?? "Factory", status: f.string("status") ?? "never",
+            summary: o.string("summary") ?? "", delivers: o.obj("rules").string("delivers") ?? "",
+            main: MainState(branch: main.string("branch") ?? "main", inMain: ints("inMain"), waiting: ints("waiting"),
+                            branchOnly: ints("branchOnly"), text: main.string("text") ?? ""),
+            lanes: lanes, checkedAt: o.double("checked"))
+    }
+
+    private static func lane(_ o: JSONObject) -> Lane {
+        Lane(id: o.string("id") ?? "", title: o.string("title") ?? "", caption: o.string("caption") ?? "",
+             count: o.int("count") ?? o.objects("cards").count, cards: o.objects("cards").compactMap(card),
+             empty: o.string("empty") ?? "Nothing.", more: o.int("more") ?? 0)
+    }
+
+    private static func blankToNil(_ s: String?) -> String? {
+        guard let s, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return s
+    }
+
+    private static func card(_ o: JSONObject) -> Card? {
+        guard let id = o.int("workItem") else { return nil }
+        return Card(
+            workItem: id, title: o.string("title") ?? "", scope: o.string("scope") ?? "", kind: o.string("kind") ?? "task",
+            lane: o.string("lane") ?? "", bug: o.bool("bug") == true, url: blankToNil(o.string("url")),
+            strategy: blankToNil(o.string("strategy")), now: blankToNil(o.string("now")), outcome: o.string("outcome"),
+            busy: o.bool("busy") == true, active: o.bool("active") ?? true, session: o.text("session"),
+            sessionTitle: o.string("sessionTitle"), helpers: o.int("helpers") ?? 0, questions: o.int("questions") ?? 0,
+            unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, started: o.double("started"),
+            waits: o.obj("waits").map { w in
+                Waits(kind: w.string("kind") ?? "session", text: w.string("text") ?? "", options: w.strings("options"), question: w.text("question"))
+            },
+            landing: o.obj("landing").map(Landing.parse))
+    }
+}
+
+/// Start, pause, resume and stop, as a factory's status allows.
+public enum FactoryControls {
+    public static let actions: Set<String> = ["factory.start", "factory.pause", "factory.resume", "factory.stop"]
+
+    /// What shows in place of the buttons while the Mac hasn't answered `action` yet.
+    public static func pendingText(_ action: String) -> String {
+        switch action {
+        case "factory.start": return "Starting…"
+        case "factory.pause": return "Pausing…"
+        case "factory.resume": return "Resuming…"
+        case "factory.stop": return "Stopping…"
+        default: return "Working…"
+        }
+    }
+
+    /// The buttons for `status`, each `(title, action, prominent)`.
+    public static func buttons(_ status: String) -> [(title: String, action: String, prominent: Bool)] {
+        switch status {
+        case "running": return [("Pause", "factory.pause", false), ("Stop", "factory.stop", false)]
+        case "paused": return [("Resume", "factory.resume", true), ("Stop", "factory.stop", false)]
+        case "windingDown": return [("Keep Running", "factory.start", true), ("Stop Now", "factory.stop", false)]
+        default: return [("Start", "factory.start", true)]
+        }
+    }
+
+    /// The counts on a factory's row: "1 needs you" first (as a needs-you chip), then working, in review and done.
+    public static func counts(_ f: Factory) -> (needsYou: String?, others: [String]) {
+        let needs = max(f.lanes["needsYou"] ?? 0, f.questions.count)
+        let labels = [("working", "working"), ("review", "in review"), ("done", "done")]
+        var others = labels.compactMap { k, label in (f.lanes[k] ?? 0) > 0 ? "\(f.lanes[k]!) \(label)" : nil }
+        if others.isEmpty && (f.lanes["needsYou"] ?? 0) == 0 && !f.tasks.isEmpty { others = ["\(f.tasks.count) working"] }
+        return (needs > 0 ? (needs == 1 ? "1 needs you" : "\(needs) need you") : nil, others)
+    }
+
+    /// Only what a Home tile counted: `running`, or those with `questions`.
+    public static func filtered(_ factories: [Factory], _ filter: String?) -> [Factory] {
+        switch filter {
+        case "running": return factories.filter { $0.status == "running" }
+        case "questions": return factories.filter { !$0.questions.isEmpty }
+        default: return factories
+        }
+    }
+
+    /// What its session is told when the user says "Tell it to merge".
+    public static func mergeMessage(pr: Int?, main: String) -> String {
+        "I approve pull request #\(pr.map(String.init) ?? "?"): merge it into \(main) now with the repo's merge policy, if nothing blocks it. Then tell me in one line how it went."
+    }
+}

@@ -1,0 +1,590 @@
+import MindmillCore
+import SwiftUI
+
+/// `factory.board`, again when the factory or a session changes (at most every few seconds) and every minute.
+@MainActor
+@Observable
+final class FactoryBoardSource {
+    let id: String
+    private(set) var board: FactoryBoard?
+    private(set) var failure: String?
+    private(set) var loading = false
+
+    init(id: String) { self.id = id }
+
+    func load(_ app: AppModel, refresh: Bool = false) async {
+        loading = true
+        defer { loading = false }
+        do {
+            let o = try await app.runAction("factory.board", jsonOf(("factory", id), ("refresh", refresh)))
+            if o.ok {
+                board = FactoryBoard.parse(o.data)
+                failure = nil
+            } else {
+                failure = o.speech.isEmpty ? "The Mac couldn't show this factory's board." : o.speech
+            }
+        } catch is CancellationError {
+        } catch {
+            if board == nil { failure = error.userMessage } else { app.done(error.userMessage, error: true) }
+        }
+    }
+
+    /// Loads now, then on `factory.changed` and `session.changed` (once per few seconds) and every minute.
+    func follow(_ app: AppModel) async {
+        await load(app)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                var last = Date.distantPast
+                for await (name, _) in app.events.stream() where name == "factory.changed" || name == "session.changed" {
+                    let wait = 3 - Date().timeIntervalSince(last)
+                    if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                    if Task.isCancelled { return }
+                    last = Date()
+                    await self.load(app)
+                }
+            }
+            group.addTask { @MainActor in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    if Task.isCancelled { return }
+                    await self.load(app)
+                }
+            }
+        }
+    }
+}
+
+/// One factory as the Mac shows it: what it does now, what's in main, and its board, as lanes or as one list.
+struct FactoryBoardView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.navigate) private var navigate
+    let id: String
+    let name: String
+    @State private var source: FactoryBoardSource
+    @State private var pending: String?
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+        _source = State(initialValue: FactoryBoardSource(id: id))
+    }
+
+    private var asList: Bool { app.settings.boardLayout == "list" }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let b = source.board {
+                    header(b)
+                    MainCard(board: b)
+                    HowItWorks(board: b)
+                    layoutPicker
+                    if asList {
+                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b)) }
+                    } else {
+                        lanes(b)
+                    }
+                } else if let f = source.failure {
+                    ErrorRetry(message: f) { Task { await source.load(app, refresh: true) } }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding()
+        }
+        .background(Brand.background)
+        .refreshable { await source.load(app, refresh: true) }
+        .navigationTitle(source.board?.name ?? name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let b = source.board { ToolbarItem(placement: .topBarTrailing) { menu(b) } }
+        }
+        .task(id: "\(id)#\(app.refresh)") { await source.follow(app) }
+    }
+
+    private func open(_ b: FactoryBoard) -> (FactoryBoard.Card) -> Void {
+        { c in navigate(.factoryItem(factory: b.id, workItem: c.workItem, title: c.title)) }
+    }
+
+    private func header(_ b: FactoryBoard) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Yours · runs on \(app.connection.pairedMacName ?? "your Mac")").font(.footnote).foregroundStyle(.secondary)
+            StatusChip(text: factoryStatusTitle(b.status), status: factoryItemStatus(b.status))
+            if !b.summary.isEmpty { Text(b.summary).fixedSize(horizontal: false, vertical: true) }
+            FactoryControlButtons(status: b.status, pending: pending) { run($0, jsonOf(("factory", b.id))) }
+        }
+    }
+
+    private func menu(_ b: FactoryBoard) -> some View {
+        Menu {
+            Button { navigate(.newSession(space: "build", factory: b.id, factoryName: b.name)) } label: { Label("New session about it", systemImage: "plus.bubble") }
+            Button { navigate(.factoryEditor(id: b.id, duplicate: false)) } label: { Label("Edit", systemImage: "pencil") }
+            Button { navigate(.factorySharing(id: b.id, name: b.name)) } label: { Label("Share…", systemImage: "person.2") }
+            Button { run("factory.item.requeue", jsonOf(("factory", b.id), ("all", true))) } label: { Label("Move all back to Up next…", systemImage: "arrow.uturn.backward") }
+            Button { navigate(.factoryEditor(id: b.id, duplicate: true)) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("More for \(b.name)")
+    }
+
+    private var layoutPicker: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Board").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Picker("Board", selection: Binding(get: { asList ? "list" : "lanes" }, set: { v in app.updateSettings { $0.boardLayout = v } })) {
+                Text("Lanes").tag("lanes")
+                Text("List").tag("list")
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+    }
+
+    /// The lanes side by side, like the Mac's board: slide sideways between whole lanes and down along each.
+    private func lanes(_ b: FactoryBoard) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(b.lanes) { lane in
+                    LaneBody(lane: lane, open: open(b))
+                        .padding(10)
+                        .background(Brand.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                        .containerRelativeFrame(.horizontal) { w, _ in min(276, w - 24) }
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -16)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
+    }
+
+    private func run(_ action: String, _ params: JSONObject) {
+        if FactoryControls.actions.contains(action) { pending = action }
+        Task {
+            await app.runAndReport(action, params)
+            pending = nil
+            await source.load(app)
+        }
+    }
+}
+
+func factoryItemStatus(_ status: String) -> ItemStatus {
+    switch status {
+    case "running": return .running
+    case "paused", "windingDown": return .needsYou
+    default: return .idle
+    }
+}
+
+/// Start, pause, resume and stop, as the factory's status allows. While it finishes up, Keep Running (the run goes
+/// on) and Stop Now. `pending` is the action just asked for: until the Mac has answered, it shows in place of the buttons.
+struct FactoryControlButtons<Extra: View>: View {
+    let status: String
+    let pending: String?
+    let run: (String) -> Void
+    @ViewBuilder var extra: Extra
+
+    init(status: String, pending: String?, run: @escaping (String) -> Void, @ViewBuilder extra: () -> Extra) {
+        self.status = status
+        self.pending = pending
+        self.run = run
+        self.extra = extra()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if status == "windingDown" && pending == nil {
+                Text("Finishing the steps it's on, then it stops. Keep it running, or stop it now.").font(.footnote).foregroundStyle(.secondary)
+            }
+            ButtonRow {
+                if let pending {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(FactoryControls.pendingText(pending)).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    ForEach(Array(FactoryControls.buttons(status).enumerated()), id: \.offset) { _, b in
+                        if b.prominent {
+                            Button(b.title) { run(b.action) }.buttonStyle(.borderedProminent)
+                        } else {
+                            Button(b.title) { run(b.action) }
+                        }
+                    }
+                }
+                extra
+            }
+        }
+    }
+}
+
+extension FactoryControlButtons where Extra == EmptyView {
+    init(status: String, pending: String?, run: @escaping (String) -> Void) {
+        self.init(status: status, pending: pending, run: run) { EmptyView() }
+    }
+}
+
+/// What testing the default branch gives: the answer to "what's in main?".
+private struct MainCard: View {
+    let board: FactoryBoard
+
+    var body: some View {
+        let m = board.main
+        if !m.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What's in \(m.branch)").font(.headline)
+                FlowLayout {
+                    StatusChip(text: "In \(m.branch): \(m.inMain.count)", status: m.inMain.isEmpty ? .idle : .done)
+                    if !m.waiting.isEmpty { StatusChip(text: "Waiting to merge: \(m.waiting.count)", status: .running) }
+                    if !m.branchOnly.isEmpty { StatusChip(text: "Only on a branch: \(m.branchOnly.count)", status: .idle) }
+                }
+                Text(m.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+            .boardSection()
+        }
+    }
+}
+
+/// The lanes in words, and what happens to the code, for whoever wonders what the factory does.
+private struct HowItWorks: View {
+    let board: FactoryBoard
+
+    var body: some View {
+        DisclosureGroup("How this factory works") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("It takes work items from Up next, a few at a time, and starts a Claude session on each. \(board.delivers)")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                ForEach(board.lanes) { lane in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id)).frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lane.title).font(.subheadline.weight(.semibold))
+                            Text(lane.caption).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .boardSection()
+    }
+}
+
+private struct LaneBody: View {
+    let lane: FactoryBoard.Lane
+    let open: (FactoryBoard.Card) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id))
+                Text(lane.title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(verbatim: "\(lane.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            if !lane.caption.isEmpty { Text(lane.caption).font(.footnote).foregroundStyle(.secondary) }
+            Capsule().fill(laneColor(lane.id).opacity(0.6)).frame(height: 2)
+            if lane.cards.isEmpty {
+                Text(lane.empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 4)
+            }
+            ForEach(lane.cards) { c in BoardCard(card: c) { open(c) } }
+            if lane.more > 0 { Text(verbatim: "and \(lane.more) more").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct BoardCard: View {
+    let card: FactoryBoard.Card
+    let open: () -> Void
+
+    var body: some View {
+        let c = card
+        let needs = c.waits != nil
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: c.bug ? "ladybug" : "doc.text").foregroundStyle(c.bug ? Brand.needsYou : Brand.accent)
+                        .accessibilityLabel(c.bug ? "Bug" : "")
+                    Text(verbatim: "#\(c.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if c.busy {
+                        Circle().fill(Brand.running).frame(width: 8, height: 8)
+                        Text("Working").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Text(c.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(4).multilineTextAlignment(.leading)
+                if let line = c.line, !line.isEmpty {
+                    Text(line).font(.footnote).foregroundStyle(needs ? Brand.needsYou : .secondary).lineLimit(3).multilineTextAlignment(.leading)
+                }
+                let chips = !(c.landing == nil && !c.unassigned && !c.continues && c.strategy == nil && c.helpers == 0)
+                if chips {
+                    FlowLayout {
+                        if let l = c.landing { LandingChip(landing: l) }
+                        if c.unassigned { Chip(text: "Unassigned") }
+                        if c.continues { Chip(text: "Continues it") }
+                        if let s = c.strategy { Chip(text: s) }
+                        if c.helpers > 0 { Chip(text: "+\(c.helpers) session\(c.helpers == 1 ? "" : "s")") }
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(needs ? Brand.needsYou : Color.secondary.opacity(0.25), lineWidth: needs ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("#\(c.workItem) \(c.title)" + (needs ? ", needs you" : ""))
+    }
+}
+
+/// Where an item's or a session's code is: in main green, a pull request blue, only on a branch amber, else grey.
+struct LandingChip: View {
+    let landing: Landing
+
+    var body: some View {
+        switch landing.state {
+        case "main": StatusChip(text: landing.title, status: .done)
+        case "pullRequest": Chip(text: landing.title, color: Brand.accent)
+        case "pushed", "local", "mergedElsewhere": StatusChip(text: landing.title, status: .waiting)
+        default: StatusChip(text: landing.title, status: .idle)
+        }
+    }
+}
+
+private func laneIcon(_ id: String) -> String {
+    switch id {
+    case "upNext": return "tray"
+    case "working": return "gearshape.2"
+    case FactoryBoard.needsYouLane: return "hand.raised"
+    case "review": return "eye"
+    default: return "checkmark.circle"
+    }
+}
+
+private func laneColor(_ id: String) -> Color {
+    switch id {
+    case "upNext": return Brand.accent
+    case "working": return Brand.running
+    case FactoryBoard.needsYouLane: return Brand.needsYou
+    case "review": return .purple
+    default: return Brand.done
+    }
+}
+
+private func laneStatus(_ id: String) -> ItemStatus {
+    switch id {
+    case "working": return .running
+    case FactoryBoard.needsYouLane: return .needsYou
+    case "done": return .done
+    default: return .idle
+    }
+}
+
+private extension View {
+    func boardSection() -> some View {
+        padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// One item on the board: why it needs you, where its code is and how to try it, and what you can do with it.
+struct FactoryItemView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.navigate) private var navigate
+    @Environment(\.openURL) private var openURL
+    let factory: String
+    let workItem: Int
+    let title: String
+    @State private var source: FactoryBoardSource
+    @State private var busy = false
+    @State private var confirmMerge = false
+
+    init(factory: String, workItem: Int, title: String) {
+        self.factory = factory
+        self.workItem = workItem
+        self.title = title
+        _source = State(initialValue: FactoryBoardSource(id: factory))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let b = source.board, let c = b.card(workItem) {
+                    content(b, c)
+                } else if let b = source.board {
+                    ListEmptyState(text: "#\(workItem) isn't on \(b.name)'s board any more.")
+                } else if let f = source.failure {
+                    ErrorRetry(message: f) { Task { await source.load(app, refresh: true) } }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding()
+        }
+        .background(Brand.background)
+        .refreshable { await source.load(app, refresh: true) }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(factory)#\(app.refresh)") { await source.follow(app) }
+        .alert("Merge it into \(source.board?.card(workItem)?.landing?.main ?? "main")?", isPresented: $confirmMerge) {
+            Button("Merge") { merge() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its session merges pull request #\(source.board?.card(workItem)?.landing?.prNumber.map(String.init) ?? "?") with the repository's merge policy, if nothing blocks it, and tells you how it went.")
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ b: FactoryBoard, _ c: FactoryBoard.Card) -> some View {
+        let lane = b.lane(c.lane)
+        let lock = app.sendLock
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: "#\(c.workItem) \(c.title)").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            FlowLayout {
+                if let lane { StatusChip(text: lane.title, status: laneStatus(lane.id)) }
+                if let l = c.landing { LandingChip(landing: l) }
+                if c.bug { Chip(text: "Bug") }
+                if let s = c.strategy { Chip(text: s) }
+            }
+            if let lane, !lane.caption.isEmpty { Text(lane.caption).font(.footnote).foregroundStyle(.secondary) }
+            if busy { ProgressView().progressViewStyle(.linear) }
+        }
+        if let w = c.waits {
+            WaitsCard(waits: w, card: c, busy: busy, lock: w.kind == "question" ? nil : lock,
+                      answer: { a in
+                          if w.kind == "question", let q = w.question { run("factory.answer", jsonOf(("question", q), ("answer", a))) }
+                          else if let s = c.session { send(s, a) }
+                      },
+                      letItDecide: w.question.map { q in { run("factory.question.skip", jsonOf(("question", q))) } },
+                      openSession: c.session.map { s in { navigate(.sessionChat(id: s, title: c.sessionTitle ?? c.title)) } })
+        }
+        if let l = c.landing {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Where the work is").font(.headline)
+                if !l.detail.isEmpty { Text(l.detail).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
+                if let br = l.branch { Text(verbatim: "Branch: \(br)").font(.footnote).foregroundStyle(.secondary).textSelection(.enabled) }
+                if l.unpushed > 0 { Text(verbatim: "\(l.unpushed) commit\(l.unpushed == 1 ? "" : "s") not pushed yet.").font(.footnote) }
+                ButtonRow {
+                    if l.testOwnVersion, let s = c.session {
+                        Button("Test this version") {
+                            TestBuilds.shared.buildFrom.pick(app.currentScope, BuildSource(id: s, title: c.sessionTitle ?? c.title, branch: l.branch))
+                            navigate(.test)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    if let u = l.prUrl.flatMap(URL.init(string:)) {
+                        Button { openURL(u) } label: { Text(verbatim: "Open pull request #\(l.prNumber.map(String.init) ?? "")") }
+                    }
+                    if l.state == "pullRequest", c.session != nil {
+                        Button("Tell it to merge") { confirmMerge = true }.buttonStyle(.borderless).disabled(lock != nil || busy)
+                    }
+                }
+                .padding(.top, 2)
+            }
+            .boardSection()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What it does").font(.headline)
+            Text(c.now ?? (c.isTask ? "Nothing to report yet." : "Not started: the factory takes it when a place is free."))
+                .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            ButtonRow {
+                if let s = c.session { Button("Open session") { navigate(.sessionChat(id: s, title: c.sessionTitle ?? c.title)) } }
+                Button("Open work item") { navigate(.workItem(id: c.workItem)) }.buttonStyle(.borderless)
+            }
+            .padding(.top, 2)
+        }
+        .boardSection()
+        ButtonRow {
+            if c.isTask {
+                Button("Back to Up next") { run("factory.item.requeue", jsonOf(("factory", factory), ("work_items", [String(workItem)]))) }
+            } else {
+                Button("Skip this run") { run("factory.item.skip", jsonOf(("factory", b.id), ("work_item", c.workItem))) }
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(busy)
+    }
+
+    private func run(_ action: String, _ params: JSONObject) {
+        busy = true
+        Task {
+            await app.runAndReport(action, params)
+            busy = false
+            await source.load(app)
+        }
+    }
+
+    private func send(_ session: String, _ text: String) {
+        busy = true
+        Task {
+            do {
+                _ = try await app.call("session.send", jsonOf(("id", session), ("text", text)))
+                app.done("Sent.")
+            } catch {
+                app.notSent(error)
+            }
+            busy = false
+            await source.load(app)
+        }
+    }
+
+    private func merge() {
+        guard let c = source.board?.card(workItem), let s = c.session else { return }
+        send(s, FactoryControls.mergeMessage(pr: c.landing?.prNumber, main: c.landing?.main ?? "main"))
+    }
+}
+
+/// Why an item needs the user: its question with its options and a box for an answer, or what it was refused.
+private struct WaitsCard: View {
+    let waits: FactoryBoard.Waits
+    let card: FactoryBoard.Card
+    let busy: Bool
+    /// Why an answer to its session can't be sent now (a usage limit); nil when it can.
+    let lock: String?
+    let answer: (String) -> Void
+    let letItDecide: (() -> Void)?
+    let openSession: (() -> Void)?
+    @State private var text = ""
+
+    var body: some View {
+        let w = waits
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Needs you: \(w.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(w.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if w.kind == "blocked" {
+                if let openSession { Button("Open the session", action: openSession).buttonStyle(.borderedProminent) }
+            } else {
+                ForEach(w.options, id: \.self) { o in
+                    Button { answer(o) } label: { Text(o).frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .disabled(busy || lock != nil)
+                }
+                if let lock { Label(lock, systemImage: "hourglass").font(.footnote).foregroundStyle(Brand.waiting) }
+                TextField("Your answer", text: $text, axis: .vertical)
+                    .lineLimit(2...6)
+                    .textFieldStyle(.roundedBorder)
+                ButtonRow {
+                    Button("Answer") {
+                        answer(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        text = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || lock != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if let letItDecide { Button("Let it decide", action: letItDecide).buttonStyle(.borderless).disabled(busy) }
+                    if let openSession { Button("Open session", action: openSession).buttonStyle(.borderless) }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.5), lineWidth: 1))
+        .onChange(of: w.text) { text = "" }
+    }
+}

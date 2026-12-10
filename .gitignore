@@ -1,0 +1,10 @@
+.DS_Store
+build/
+DerivedData/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+Scripts/fake-mac/.cert.pem
+Scripts/fake-mac/.key.pem
+__pycache__/

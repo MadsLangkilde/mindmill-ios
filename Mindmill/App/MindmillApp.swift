@@ -1,0 +1,36 @@
+import MindmillCore
+import SwiftUI
+
+@main
+struct MindmillApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var app = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(app)
+                .tint(Brand.accent)
+                .onOpenURL { url in app.openURL(url) }
+                .task {
+                    AppDelegate.model = app
+                    app.startGuests()
+                    if !app.connection.pairings.isEmpty { app.setUpNotifications() }
+                }
+                .onChange(of: app.connection.pairings.isEmpty) { _, empty in if !empty { app.setUpNotifications() } }
+        }
+        .onChange(of: phase) { _, p in
+            if p == .active { app.onForeground() }
+            if p == .active { app.guestsShown() } else if p == .background { app.guestsHidden() }
+        }
+    }
+}
+
+extension AppModel {
+    /// A `kb://pair?…` link opened from the camera or another app goes to pairing with the invite filled in.
+    func openURL(_ url: URL) {
+        if PairingInvite.parse(url.absoluteString) != nil { pendingInvite = url.absoluteString }
+        if url.scheme?.lowercased() == "mindmill" { pendingRoute = .otherMindmills(invite: url.absoluteString) }
+    }
+}
