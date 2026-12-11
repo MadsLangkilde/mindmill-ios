@@ -256,7 +256,6 @@ struct PairingView: View {
             defer { busy = false }
             do {
                 try await app.connection.pair(found, code: code, deviceName: app.deviceName)
-                app.done("Paired with \(found.name).")
                 if embedded { dismiss() }
             } catch {
                 failure = PairingProblem.of(error, mac: found.name)

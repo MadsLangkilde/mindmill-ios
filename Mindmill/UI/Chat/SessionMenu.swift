@@ -26,7 +26,7 @@ struct SessionMenu: View {
                 Section("Test") { testItems }
             }
             Button(role: incognito && !archived ? .destructive : nil) {
-                SessionArchive.shared.toggle(app, id: id, title: title, archive: !archived, incognito: incognito)
+                SessionArchive.shared.toggle(app, id: id, archive: !archived)
             } label: {
                 Label(archived ? "Unarchive" : incognito ? "Delete" : "Archive", systemImage: archived ? "tray.and.arrow.up" : incognito ? "trash" : "archivebox")
             }
@@ -97,15 +97,13 @@ struct SessionMenu: View {
 
     private func deliver(_ t: TestTarget) {
         if t.whyNot != nil { navigate(.test); return }
-        let mac = app.connection.lastHello?.name ?? "the Mac"
-        app.show("Building \(t.title) on \(mac). Test has it when it's ready.", action: "Open Test", route: .test)
         Task {
             do {
                 let o = try await app.runAction("test.deliver", jsonOf(("target", t.id), ("scope", testScope ?? session?.scope), ("session", id)))
-                if o.status == .failed { app.done(o.speech.isEmpty ? "The build didn't start." : o.speech, error: true) }
+                if o.status == .failed { app.problem(o.speech.isEmpty ? "The build didn't start." : o.speech) }
                 app.bumpRefresh()
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
         }
     }
@@ -114,9 +112,8 @@ struct SessionMenu: View {
         Task {
             do {
                 _ = try await app.call("session.stop", jsonOf(("id", id)))
-                app.done("Stopped.")
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
         }
     }

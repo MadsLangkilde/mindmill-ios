@@ -16,6 +16,7 @@ struct NewSessionView: View {
     @State private var incognito = false
     @State private var starting = false
     @State private var draft = ""
+    @State private var pastes: [PastedText] = []
 
     private static let planExamples = ["What needs me today?", "Start my next meeting on the Mac and transcribe it",
                                        "Make a factory for the bugs in this project", "What did we decide about login?"]
@@ -63,7 +64,7 @@ struct NewSessionView: View {
             VStack(spacing: 8) {
                 LiveChatPanel(target: live)
                 Composer(placeholder: placeholder, enabled: !starting, live: live, liveStarted: { opened($0, "New session") },
-                         slash: SlashSource(session: nil, scope: app.currentScope), draft: $draft) { start($0) }
+                         slash: SlashSource(session: nil, scope: app.currentScope), draft: $draft, pastes: $pastes) { start($0, pastes: $1) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -100,7 +101,8 @@ struct NewSessionView: View {
         return "Describe the work: a bug to fix, a feature to build, a question about the code. \(brain) works in the project's code and asks before anything leaves the Mac."
     }
 
-    private func start(_ text: String) {
+    private func start(_ typed: String, pastes: [PastedText] = []) {
+        let text = PastedText.message(typed: typed, pastes: pastes)
         guard !starting else { return }
         starting = true
         Task {
@@ -110,7 +112,8 @@ struct NewSessionView: View {
                 guard let id = r.text("id") else { throw RemoteError(ErrorCode.failed, "The Mac didn't start a session.") }
                 opened(id, String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "").prefix(60).description)
             } catch {
-                draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : text + "\n" + draft
+                if !typed.isEmpty { draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? typed : typed + "\n" + draft }
+                self.pastes = pastes + self.pastes
                 app.notSent(error)
             }
         }

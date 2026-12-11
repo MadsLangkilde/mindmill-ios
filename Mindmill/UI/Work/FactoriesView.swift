@@ -14,11 +14,10 @@ func factoryStatusTitle(_ status: String) -> String {
 func deleteFactory(_ app: AppModel, id: String, name: String) async -> Bool {
     do {
         _ = try await app.call("factory.config.delete", jsonOf(("id", id)))
-        app.done("Deleted \(name).")
         app.bumpRefresh()
         return true
     } catch {
-        app.done("Couldn't delete \(name): \(error.userMessage)", error: true)
+        app.problem("Couldn't delete \(name): \(error.userMessage)")
         return false
     }
 }
@@ -38,7 +37,7 @@ struct FactoriesView: View {
 
     var body: some View {
         let scope = app.currentScope
-        Loading(key: "\(tick)#\(scope ?? "")") {
+        Loading(key: scope ?? "", trigger: tick) {
             let all = try await app.workData("factories.status", jsonOf(("scope", scope))).objects("factories").map(Factory.parse)
             return Factory.relevant(all, scope: scope, allScopes: app.scopes)
         } content: { all, _ in

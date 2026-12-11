@@ -183,7 +183,7 @@ struct LinkViewerView: View {
             _ = try await app.call("session.send", jsonOf(("id", session), ("text", text)))
             dismiss()
         } catch {
-            app.done(error.userMessage, error: true)
+            app.problem(error)
         }
     }
 }
@@ -252,7 +252,6 @@ struct LinkSlides: View {
                     Button { LinkOpener.openOutside(link.url, app) } label: { Label("Open in Safari", systemImage: "safari") }
                     Button {
                         UIPasteboard.general.string = link.url
-                        app.done("Link copied.")
                     } label: { Label("Copy link", systemImage: "doc.on.doc") }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel("More")

@@ -106,6 +106,10 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var asksArchive: Bool = false
     /// Its work is done and it waits for the user to archive it or keep it open (`offersArchive`).
     public var offersArchive: Bool = false
+    /// A Claude Code background session a project's skill started; its lead talks to it, so it has no message box.
+    public var background: SessionBackground?
+    /// It asked to have folders trusted in Claude Code, which `claude --bg` needs: answered with `session.trust`.
+    public var trustAsk: TrustAsk?
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -173,6 +177,8 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.asks = SessionAsk.parse(o.obj("asks"))
         s.asksArchive = o.bool("asksArchive") == true
         s.offersArchive = o.bool("offersArchive") == true
+        s.background = SessionBackground.parse(o.obj("background"))
+        s.trustAsk = TrustAsk.parse(o.obj("trustAsk"))
         return s
     }
 }

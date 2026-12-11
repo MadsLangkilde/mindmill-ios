@@ -4,25 +4,13 @@ import Network
 import Observation
 import UIKit
 
-/// A message for the user, in the layout. `transient` ones (a finished action) go away by themselves; `route` is
-/// where `action` leads.
+/// A message for the user, in the layout under the top bar; `route` is where `action` leads.
 struct Notice: Equatable, Identifiable {
     var id = UUID()
     var text: String
     var action: String?
     var route: Route?
-    var transient = false
     var error = false
-    /// A button that takes back what just happened (Undo), instead of a route.
-    var undo: NoticeUndo?
-}
-
-/// What a notice's Undo runs.
-struct NoticeUndo: Equatable {
-    let id = UUID()
-    let title: String
-    let run: @MainActor () -> Void
-    static func == (a: NoticeUndo, b: NoticeUndo) -> Bool { a.id == b.id }
 }
 
 /// A yes-or-no the Mac asked before a risky action.
@@ -92,8 +80,8 @@ final class AppModel {
     /// Bumps on `index.changed` and on reconnect: screens reload their lists.
     private(set) var refresh = 0
     private(set) var notice: Notice?
-    /// A short message about something that just finished; the layout shows it at the bottom and drops it.
-    private(set) var flash: Notice?
+    /// What each place on screen loaded last, so going back to it shows that at once while it loads again.
+    @ObservationIgnored let lastLoaded = LastLoaded()
     private(set) var reviewCards: [JSONObject] = []
     private(set) var structure = AppStructure.default()
     /// The brain's usage limits as the Mac last reported them; nil from a Mac without `usage.get`.
@@ -177,6 +165,7 @@ final class AppModel {
         assistantSession = nil
         reviewCards = []
         notice = nil
+        lastLoaded.clear()
         structure = AppStructure.default()
         usage = nil
         refresh += 1
@@ -238,35 +227,25 @@ final class AppModel {
 
     func dismissNotice() { notice = nil }
 
-    func done(_ text: String, error: Bool = false) {
-        let n = Notice(text: text, transient: true, error: error)
-        flash = n
-        Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if flash?.id == n.id { flash = nil }
-        }
+    /// Something the user asked for didn't work: said under the top bar until dismissed or the next one.
+    func problem(_ text: String, action: String? = nil, route: Route? = nil) {
+        notice = Notice(text: text, action: action, route: route, error: true)
     }
 
-    func dismissFlash() { flash = nil }
-
-    /// A finished action with a way to take it back ("Archived “…”." with Undo); it stays a little longer.
-    func done(_ text: String, undo title: String, _ run: @escaping @MainActor () -> Void) {
-        let n = Notice(text: text, transient: true, undo: NoticeUndo(title: title, run: run))
-        flash = n
-        Task {
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
-            if flash?.id == n.id { flash = nil }
-        }
+    /// Says nothing for work cancelled because its screen closed.
+    func problem(_ error: Error) {
+        if !error.isCancellation { problem(error.userMessage) }
     }
 
     /// A message that wasn't sent: a usage limit says so in the layout (and the limit is asked for again), anything
-    /// else as "Not sent: …".
+    /// else as "Not sent: …". Nothing for a send cancelled because its screen closed.
     func notSent(_ error: Error) {
+        if error.isCancellation { return }
         if let r = error as? RemoteError, r.code == "limited" {
             show(r.userMessage, error: true)
             Task { await loadUsage() }
         } else {
-            done("Not sent: \(error.userMessage)", error: true)
+            problem("Not sent: \(error.userMessage)")
         }
     }
 
@@ -299,20 +278,15 @@ final class AppModel {
         try await actions.run(name, params)
     }
 
-    /// Runs an action and says how it went at the bottom of the screen.
+    /// Runs an action; when it fails, says why under the top bar.
     @discardableResult
     func runAndReport(_ name: String, _ params: JSONObject = JSONObject()) async -> ActionOutcome? {
         do {
             let o = try await actions.run(name, params)
-            switch o.status {
-            case .done: done(o.speech.isEmpty ? "Done." : o.speech)
-            case .failed: done(o.speech.isEmpty ? "That didn't work." : o.speech, error: true)
-            case .cancelled: done("Cancelled.")
-            case .needsConfirmation: break
-            }
+            if o.status == .failed { problem(o.speech.isEmpty ? "That didn't work." : o.speech) }
             return o
         } catch {
-            done(error.userMessage, error: true)
+            problem(error)
             return nil
         }
     }

@@ -15,6 +15,8 @@ final class ChatModel {
     var askSettled: SessionAsk?
     /// The user answered the session's ask to be archived here, hidden until the Mac drops it.
     var archiveAnswered = false
+    /// A `session.trust` answer is on its way.
+    var trustAnswering = false
     @ObservationIgnored private var fetching = false
     @ObservationIgnored private var again = false
 
@@ -28,6 +30,7 @@ final class ChatModel {
         dismissedAt = nil
         askSettled = nil
         archiveAnswered = false
+        trustAnswering = false
     }
 
     func fetch(_ app: AppModel) async {
@@ -55,20 +58,21 @@ final class ChatModel {
 
     /// Sends a message, shown at once as "Sending…". A usage limit takes it out again (the caller puts it back in the
     /// box); anything else leaves it as "Not sent", to send again or remove. Throws what went wrong.
-    func send(_ text: String, spoken: Bool = false, app: AppModel) async throws {
+    /// `display`: what the conversation shows instead of `text` (long pastes as "📋 Pasted text · N lines").
+    func send(_ text: String, display: String? = nil, spoken: Bool = false, app: AppModel) async throws {
         guard let id else { return }
-        let key = log.addPending(text, spoken: spoken)
-        try await deliver(id, key: key, text: text, spoken: spoken, app: app)
+        let key = log.addPending(text, display: display, spoken: spoken)
+        try await deliver(id, key: key, text: text, display: display, spoken: spoken, app: app)
     }
 
     func resend(key: Int, app: AppModel) async throws {
         guard let id, let m = log.retryPending(key: key) else { return }
-        try await deliver(id, key: key, text: m.text, spoken: m.spoken, app: app)
+        try await deliver(id, key: key, text: m.text, display: m.display, spoken: m.spoken, app: app)
     }
 
-    private func deliver(_ id: String, key: Int, text: String, spoken: Bool, app: AppModel) async throws {
+    private func deliver(_ id: String, key: Int, text: String, display: String?, spoken: Bool, app: AppModel) async throws {
         do {
-            _ = try await app.call("session.send", jsonOf(("id", id), ("text", text), ("spoken", spoken ? true : nil)))
+            _ = try await app.call("session.send", jsonOf(("id", id), ("text", text), ("display", display), ("spoken", spoken ? true : nil)))
             await fetch(app)
         } catch {
             if (error as? RemoteError)?.code == "limited" { log.dropPending(key: key) } else { log.failPending(key: key) }
@@ -117,7 +121,12 @@ struct ChatPane<Header: View>: View {
     var empty = "No messages yet."
     let header: (SessionInfo?) -> Header
     @State private var draft = ""
+    @State private var pastes: [PastedText] = []
     @State private var openSteps: Set<String> = []
+    /// Scrolled to (near) the end: new messages keep it there. Scrolled up, nothing moves it.
+    @State private var atEnd = true
+    /// The user is scrolling the conversation: nothing scrolls it for them meanwhile.
+    @State private var userScrolling = false
 
     init(chat: ChatModel, placeholder: String = "Message", empty: String = "No messages yet.", @ViewBuilder header: @escaping (SessionInfo?) -> Header) {
         self.chat = chat
@@ -128,13 +137,20 @@ struct ChatPane<Header: View>: View {
 
     /// Opening a conversation shows its newest message, again once the rows above have their real heights.
     private func openAtEnd(_ proxy: ScrollViewProxy) {
+        atEnd = true
         proxy.scrollTo("end", anchor: .bottom)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
-            proxy.scrollTo("end", anchor: .bottom)
+            if !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
             try? await Task.sleep(for: .milliseconds(400))
-            proxy.scrollTo("end", anchor: .bottom)
+            if !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
         }
+    }
+
+    /// Keeps the end in view while the user is there and not scrolling.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard atEnd && !userScrolling else { return }
+        withAnimation { proxy.scrollTo("end", anchor: .bottom) }
     }
 
     var body: some View {
@@ -177,13 +193,31 @@ struct ChatPane<Header: View>: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                 }
-                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(atEnd && !userScrolling ? .bottom : nil, for: .sizeChanges)
                 .defaultScrollAnchor(.top, for: .alignment)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: items.count) { old, new in
-                    if old == 0 || new - old > 2 { openAtEnd(proxy) } else { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onScrollGeometryChange(for: Double.self) { g in
+                    g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height
+                } action: { _, gap in
+                    let now = ScrollEnd.atEnd(gap: gap, was: atEnd)
+                    if now != atEnd { atEnd = now }
                 }
-                .onChange(of: busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onScrollPhaseChange { _, phase in
+                    let now = phase == .tracking || phase == .interacting || phase == .decelerating
+                    if now != userScrolling { userScrolling = now }
+                }
+                .onChange(of: userScrolling) { _, now in if !now { follow(proxy) } }
+                .onChange(of: items.count) { old, new in
+                    if old == 0 || items.last?.pending == true {
+                        openAtEnd(proxy)
+                    } else if new - old > 2 {
+                        if atEnd && !userScrolling { openAtEnd(proxy) }
+                    } else {
+                        follow(proxy)
+                    }
+                }
+                .onChange(of: busy) { _, _ in follow(proxy) }
                 .onChange(of: chat.loaded) { _, _ in openAtEnd(proxy) }
                 .onChange(of: chat.id) { _, _ in openAtEnd(proxy) }
                 .onAppear { openAtEnd(proxy) }
@@ -192,20 +226,28 @@ struct ChatPane<Header: View>: View {
                 if let e = chat.error, chat.loaded {
                     ErrorRetry(message: e) { Task { await chat.fetch(app) } }
                 }
-                if log.state == "blocked" && !busy, let id = chat.id {
+                if log.state == "blocked" && !busy && session?.background == nil, let id = chat.id {
                     PermissionCard(session: id, denials: log.denials) { await chat.fetch(app) }
                 }
                 if session?.asksArchive == true && !chat.archiveAnswered && !busy {
                     ArchiveAskCard(enabled: !locked, answer: answerArchive)
+                }
+                if let trust = session?.trustAsk {
+                    TrustAskCard(ask: trust, enabled: !chat.trustAnswering, answer: answerTrust)
                 }
                 if let ask {
                     SessionAskCard(ask: ask, enabled: !locked, answer: { send($0, settling: ask) },
                                    dismiss: { dismissQuestion(at: active, ask: ask) })
                 }
                 if log.queued > 0 { QueuedLine(count: log.queued) }
-                if let id = chat.id { LiveChatPanel(target: .session(id)) }
-                Composer(placeholder: placeholder, enabled: chat.id != nil, live: chat.id.map { .session($0) },
-                         slash: SlashSource(session: chat.id, scope: nil), draft: $draft) { send($0) }
+                if let s = session, s.background != nil, let id = chat.id {
+                    BackgroundSessionCard(session: id, state: s.state.isEmpty ? log.state : s.state,
+                                          prompt: s.background?.prompt) { await chat.fetch(app) }
+                } else {
+                    if let id = chat.id { LiveChatPanel(target: .session(id)) }
+                    Composer(placeholder: placeholder, enabled: chat.id != nil, live: chat.id.map { .session($0) },
+                             slash: SlashSource(session: chat.id, scope: nil), draft: $draft, pastes: $pastes) { send(typed: $0, pastes: $1) }
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -257,15 +299,25 @@ struct ChatPane<Header: View>: View {
         }
     }
 
-    private func send(_ text: String, settling ask: SessionAsk? = nil) {
+    private func send(typed: String, pastes: [PastedText]) {
+        if pastes.isEmpty { return send(typed) }
+        send(PastedText.message(typed: typed, pastes: pastes), display: PastedText.display(typed: typed, pastes: pastes),
+             back: (typed, pastes))
+    }
+
+    /// `back`: what goes back in the box when a usage limit stops it, when that isn't `text` itself.
+    private func send(_ text: String, display: String? = nil, back: (typed: String, pastes: [PastedText])? = nil, settling ask: SessionAsk? = nil) {
         let asked = ask ?? chat.log.session?.asks
         if let asked { chat.askSettled = asked }
         Task {
             do {
-                try await chat.send(text, app: app)
+                try await chat.send(text, display: display, app: app)
             } catch {
                 if asked != nil { chat.askSettled = nil }
-                if (error as? RemoteError)?.code == "limited" { giveBack(text) }
+                if (error as? RemoteError)?.code == "limited" {
+                    giveBack(back?.typed ?? text)
+                    pastes = (back?.pastes ?? []) + pastes
+                }
                 app.notSent(error)
             }
         }
@@ -278,6 +330,7 @@ struct ChatPane<Header: View>: View {
     }
 
     private func giveBack(_ text: String) {
+        guard !text.isEmpty else { return }
         draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : text + "\n" + draft
     }
 
@@ -287,11 +340,26 @@ struct ChatPane<Header: View>: View {
         Task {
             do {
                 _ = try await app.call("session.archiveAnswer", jsonOf(("id", id), ("archive", archive)))
-                if archive { app.done("Archived.") }
                 await chat.fetch(app)
             } catch {
                 chat.archiveAnswered = false
                 app.notSent(error)
+            }
+        }
+    }
+
+    private func answerTrust(_ trust: Bool) {
+        guard let id = chat.id else { return }
+        chat.trustAnswering = true
+        Task {
+            defer { chat.trustAnswering = false }
+            do {
+                _ = try await app.call("session.trust", jsonOf(("id", id), ("trust", trust)))
+                await chat.fetch(app)
+            } catch let e as RemoteError where e.isUnknownMethod {
+                app.problem("Update Mindmill on the Mac to answer this here.")
+            } catch {
+                app.problem(error)
             }
         }
     }
@@ -336,7 +404,17 @@ struct MessageRow: View {
             case "user":
                 UserMessage(item: item)
             case "assistant":
-                MarkdownWithDiagrams(markdown: item.text, title: "Diagram").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(ReplyParts.parse(item.text).enumerated()), id: \.offset) { _, part in
+                        switch part {
+                        case .text(let t):
+                            MarkdownWithDiagrams(markdown: t, title: "Diagram").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        case .choices(let c): ChoiceList(choices: c)
+                        case .capture(let urls): CaptureLinks(urls: urls)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             case "error":
                 Label(item.text, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou).font(.subheadline)
             default:
@@ -353,8 +431,9 @@ struct SlashSource: Equatable {
 }
 
 /// A message box with dictation and send. Typing `/` lists the skills above it, in the layout; picking one puts its
-/// command in the box. While a usage limit is reached nothing can be sent: what is typed stays, and a line above the
-/// box says until when. While the box is empty its button starts live chat, when there is somewhere to talk to.
+/// command in the box. A long paste doesn't fill the box: it waits above it as a chip and goes after what was typed.
+/// While a usage limit is reached nothing can be sent: what is typed stays, and a line above the box says until when.
+/// While the box is empty its button starts live chat, when there is somewhere to talk to.
 struct Composer: View {
     @Environment(AppModel.self) private var app
     var placeholder = "Message"
@@ -363,7 +442,9 @@ struct Composer: View {
     var liveStarted: (String) -> Void = { _ in }
     var slash: SlashSource?
     @Binding var draft: String
-    let send: (String) -> Void
+    @Binding var pastes: [PastedText]
+    /// What was typed (trimmed) and the pastes; either may be empty, not both.
+    let send: (String, [PastedText]) -> Void
     @State private var dictation = Dictation()
     @State private var skills: [SkillInfo]?
     @State private var skillsTick = 0
@@ -372,9 +453,10 @@ struct Composer: View {
         let lock = app.sendLock
         let query = slash == nil ? nil : SlashSkills.query(draft)
         let matches = query.map { SlashSkills.matches(skills ?? [], $0) } ?? []
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pastes.isEmpty
         VStack(alignment: .leading, spacing: 6) {
             if !matches.isEmpty { slashList(matches) }
+            if !pastes.isEmpty { PastedChips(pastes: $pastes) }
             if let lock { LimitLine(text: lock) }
             if dictation.listening {
                 Text(dictation.partial.isEmpty ? "Listening…" : dictation.partial).font(.footnote).foregroundStyle(Brand.accent)
@@ -383,6 +465,11 @@ struct Composer: View {
                 TextField(placeholder, text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .textFieldStyle(.roundedBorder)
+                    .onChange(of: draft) { old, new in
+                        guard let taken = PastedText.takeLongInsert(old: old, new: new) else { return }
+                        pastes.append(PastedText(taken.pasted))
+                        draft = taken.kept
+                    }
                 Button { dictate() } label: {
                     Image(systemName: dictation.listening ? "stop.circle.fill" : "mic")
                         .foregroundStyle(dictation.listening ? Brand.needsYou : .secondary)
@@ -393,17 +480,20 @@ struct Composer: View {
                 } else {
                     Button {
                         let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !t.isEmpty else { return }
+                        let p = pastes
+                        guard !t.isEmpty || !p.isEmpty else { return }
                         draft = ""
-                        send(t)
+                        pastes = []
+                        send(t, p)
                     } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                     .disabled(!enabled || lock != nil || empty)
                     .accessibilityLabel("Send")
                 }
             }
         }
+        // A skill can appear in a repository at any time: each new slash shows the list there is and asks again.
         .task(id: "\(query != nil)#\(skillsTick)") {
-            guard query != nil, skills == nil, let slash else { return }
+            guard query != nil, let slash else { return }
             let scope = slash.scope ?? (slash.session == nil ? app.currentScope : nil)
             if let r = try? await app.call("skills.list", jsonOf(("session", slash.session), ("scope", scope))) {
                 skills = SkillInfo.list(r)
@@ -445,14 +535,14 @@ struct Composer: View {
 
     private func dictate() {
         if dictation.listening { dictation.stop() } else if app.voice.active {
-            app.done("End the voice conversation first: both need the microphone.", error: true)
+            app.problem("End the voice conversation first: both need the microphone.")
         } else if LiveMeetingRecorder.shared.state.isLive {
-            app.done("A meeting is recording on this phone: it has the microphone.", error: true)
+            app.problem("A meeting is recording on this phone: it has the microphone.")
         } else {
             Task {
                 await dictation.start(locale: .current) { said in
                     draft = [draft.trimmingCharacters(in: .whitespaces), said].filter { !$0.isEmpty }.joined(separator: " ")
-                } problem: { app.done($0, error: true) }
+                } problem: { app.problem($0) }
             }
         }
     }
@@ -498,10 +588,78 @@ struct SessionChatView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { SessionMenu(id: id, title: shownTitle, session: chat.log.session) }
         }
+        .modifier(KeepQuestion(id: id, chat: chat))
     }
 }
 
-/// Ask Mindmill, from the sparkle button and the home card: a new question in the mode the phone is in.
+/// Leaving a conversation started from Ask Mindmill asks whether to keep it: in Plan or in Build (the Mac's guess
+/// first), or not at all. Stay stays in it. Incognito ones, and those on a Mac that can't file them, are left
+/// without asking.
+private struct KeepQuestion: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(Navigator.self) private var navigator
+    let id: String
+    let chat: ChatModel
+    @State private var asking = Asking()
+
+    struct Leaving {
+        let go: () -> Void
+    }
+
+    @MainActor
+    @Observable
+    final class Asking {
+        var leaving: Leaving?
+        @ObservationIgnored var held: LeaveGuard?
+    }
+
+    func body(content: Content) -> some View {
+        let first: Mode = chat.log.fileGuess == Mode.build.rawValue ? .build : .plan
+        let other: Mode = first == .build ? .plan : .build
+        content
+            .onAppear {
+                let g = LeaveGuard { [chat, asking] leave in
+                    guard chat.log.fileGuess != nil, let s = chat.log.session, s.ask, !s.incognito else { return false }
+                    asking.leaving = Leaving(go: leave)
+                    return true
+                }
+                asking.held = g
+                navigator.gate.hold(g)
+            }
+            .onDisappear {
+                if let g = asking.held { navigator.gate.release(g) }
+                asking.held = nil
+            }
+            .alert("Keep this conversation?", isPresented: Binding(get: { asking.leaving != nil }, set: { if !$0 { asking.leaving = nil } }),
+                   presenting: asking.leaving) { l in
+                Button("Keep in \(first.title)") { answer(first, l) }.keyboardShortcut(.defaultAction)
+                Button("Keep in \(other.title)") { answer(other, l) }
+                Button("Don't keep it") { answer(nil, l) }
+                Button("Stay", role: .cancel) { asking.leaving = nil }
+            } message: { _ in
+                Text("You asked Mindmill this. Keep it with your \(first.title) sessions, or let it go.")
+            }
+    }
+
+    private func answer(_ space: Mode?, _ l: Leaving) {
+        asking.leaving = nil
+        Task { @MainActor [app, id] in
+            do {
+                if let space {
+                    _ = try await app.call("session.file", jsonOf(("id", id), ("space", space.rawValue)))
+                } else {
+                    _ = try await app.call("session.abandon", jsonOf(("id", id)))
+                }
+                app.bumpRefresh()
+            } catch {
+                app.problem(error)
+            }
+        }
+        l.go()
+    }
+}
+
+/// Ask Mindmill, from the home card: a new question in the mode the phone is in.
 struct AssistantView: View {
     @Environment(AppModel.self) private var app
 

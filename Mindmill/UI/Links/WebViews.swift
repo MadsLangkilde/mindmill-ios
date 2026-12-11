@@ -23,7 +23,6 @@ struct BrowserScreen: View {
                             Button { UIApplication.shared.open(u) } label: { Label("Open in default browser", systemImage: "safari") }
                             Button {
                                 UIPasteboard.general.string = url
-                                app.done("Link copied.")
                             } label: { Label("Copy link", systemImage: "doc.on.doc") }
                             Button { attempt += 1 } label: { Label("Reload", systemImage: "arrow.clockwise") }
                         } label: { Image(systemName: "ellipsis.circle") }
@@ -42,6 +41,8 @@ struct ZoomingWebPage: View {
     let html: String?
     var preview = false
     @Binding var attempt: Int
+    var keepsSignIns = false
+    var made: ((WKWebView) -> Void)?
     @State private var progress = 0.0
     @State private var failed: String?
 
@@ -62,7 +63,8 @@ struct ZoomingWebPage: View {
                     .padding(.horizontal, 16)
                 }
             } else {
-                ZoomingWebView(url: url, html: html, preview: preview, app: app, progress: $progress, failed: $failed)
+                ZoomingWebView(url: url, html: html, preview: preview, app: app, progress: $progress, failed: $failed,
+                               keepsSignIns: keepsSignIns, made: made)
                     .id("\(url)#\(attempt)")
             }
         }
@@ -95,7 +97,8 @@ struct SlideProblem: View {
 }
 
 /// WKWebView that always zooms: the configuration ignores the page's scale limits, and the page script rewrites
-/// viewports that forbid zooming. Links to other apps (mail, tel…) open outside.
+/// viewports that forbid zooming. Links to other apps (mail, tel…) open outside. `keepsSignIns`: the phone's own
+/// website data, so what the user signs in to stays signed in. `made` gets the view, to ask the page things.
 struct ZoomingWebView: UIViewRepresentable {
     let url: String
     let html: String?
@@ -103,13 +106,15 @@ struct ZoomingWebView: UIViewRepresentable {
     let app: AppModel
     @Binding var progress: Double
     @Binding var failed: String?
+    var keepsSignIns = false
+    var made: ((WKWebView) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         if preview { config.setURLSchemeHandler(MacPreviewSchemeHandler(app: app), forURLScheme: PreviewURL.scheme) }
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = keepsSignIns ? .default() : .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.ignoresViewportScaleLimits = true
         config.userContentController.addUserScript(WKUserScript(source: WebZoom.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -123,6 +128,7 @@ struct ZoomingWebView: UIViewRepresentable {
         v.allowsBackForwardNavigationGestures = html == nil && !preview
         v.navigationDelegate = context.coordinator
         context.coordinator.watch(v)
+        made?(v)
         if let html {
             v.loadHTMLString(html, baseURL: URL(string: url))
         } else if let u = URL(string: url.hasPrefix("http://") ? "https://" + url.dropFirst(7) : url) {

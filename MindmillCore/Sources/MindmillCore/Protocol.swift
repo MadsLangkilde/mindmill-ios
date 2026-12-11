@@ -79,6 +79,14 @@ public extension Error {
         let m = (self as? LocalizedError)?.errorDescription ?? localizedDescription
         return m.isEmpty ? "Something went wrong." : m
     }
+
+    /// Work stopped because what asked for it went away (a screen closed): nothing to tell the user.
+    var isCancellation: Bool {
+        if self is CancellationError { return true }
+        if let u = self as? URLError { return u.code == .cancelled }
+        let ns = self as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
 }
 
 /// A binary frame: a 4-byte big-endian header length, a JSON header, then the payload. Carries audio, screenshots

@@ -25,16 +25,40 @@ struct RootView: View {
     }
 }
 
-/// Where the user is, in both modes (`NavState`): the drawer picks places, each place keeps its own stack.
+/// Where the user is, in both modes (`NavState`): the drawer picks places, each place keeps its own stack. Back, the
+/// drawer and Plan | Build ask the screen on top first when it asks before it is left (`gate`).
 @MainActor
 @Observable
 final class Navigator {
     var state: NavState
+    @ObservationIgnored let gate = LeaveGate()
+    /// The navigator on screen, for the swipe back.
+    static weak var shown: Navigator?
 
     init(mode: Mode) { state = NavState(mode: mode) }
 
     func go(_ r: Route) { state.go(r) }
     func replace(_ r: Route) { state.replace(r) }
+    func select(_ root: Route) { gate.leave { self.state.select(root) } }
+    func switchMode(_ m: Mode) { gate.leave { self.state.switchMode(m) } }
+    func back() { gate.leave { self.state.back() } }
+
+    func openFromDrawer(_ r: Route) {
+        guard r != state.top else { return }
+        gate.leave { self.state.openFromDrawer(r) }
+    }
+
+    /// Whether a swipe back may start: not while the screen on top asks first; then its question shows instead,
+    /// and answering it goes back.
+    func swipeBackMayStart() -> Bool {
+        var deciding = true
+        var allowed = false
+        gate.leave {
+            if deciding { allowed = true } else { self.state.back() }
+        }
+        deciding = false
+        return allowed
+    }
 }
 
 /// The paired app. Navigation is a drawer: opened from the ☰ button on a phone, always open beside the content on an
@@ -78,6 +102,7 @@ struct MainView: View {
             }
         }
         .environment(navigator)
+        .modifier(EndLiveWhenLeft(state: navigator.state))
         .onChange(of: navigator.state.mode) { _, m in if app.mode != m { app.setMode(m) } }
         .onChange(of: app.mode) { _, m in if navigator.state.mode != m { navigator.state.switchMode(m) } }
         .onChange(of: app.connection.active?.fingerprint) { _, _ in navigator.state.restart() }
@@ -89,6 +114,7 @@ struct MainView: View {
         }
         .onChange(of: app.pendingRoute) { _, r in openPending(r) }
         .onAppear {
+            Navigator.shown = navigator
             openPending(app.pendingRoute)
             #if DEBUG
             if ProcessInfo.processInfo.environment["MINDMILL_DRAWER"] == "1" { drawerOpen = true }
@@ -117,13 +143,12 @@ struct MainView: View {
     }
 }
 
-/// One screen, with what every screen has: the navigation button, Ask Mindmill at the far right, the connection and a
-/// usage limit when they need saying, and messages at the bottom.
+/// One screen, with what every screen has: the navigation button, then under the top bar the connection and a usage
+/// limit when they need saying, and messages.
 struct RouteView: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     @Environment(\.openDrawer) private var openDrawer
-    @Environment(\.dismiss) private var dismiss
     let route: Route
     let isRoot: Bool
     let go: (Route) -> Void
@@ -138,32 +163,38 @@ struct RouteView: View {
                 VStack(spacing: 0) {
                     ConnectionBanner()
                     LimitBanner()
+                    NoticeBar(go: go)
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar(go: go) }
             .navigationBarBackButtonHidden(true)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if !isRoot {
-                        NavButton(up: true) { dismiss() }
+                        NavButton(up: true) { navigator.back() }
                     } else if let openDrawer {
                         NavButton(up: false, action: openDrawer)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !isNewSession {
-                        Button { go(route.newSessionFrom(mode: navigator.state.mode)) } label: { Image(systemName: "sparkles") }
-                            .accessibilityLabel("Ask Mindmill")
                     }
                 }
             }
             .environment(\.navigate, go)
             .environment(\.replaceScreen, replace)
     }
+}
 
-    private var isNewSession: Bool {
-        if case .newSession = route { return true }
-        return false
+/// Live voice talks in one session: once that session isn't on the way back any more (the user went back from it,
+/// or to another place or mode), it stops talking and listening. A new chat being started live counts as its session.
+private struct EndLiveWhenLeft: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let state: NavState
+
+    func body(content: Content) -> some View {
+        let live = app.live.chat
+        let v = app.voice!
+        let voiceOn = v.active || v.starting
+        let talking = (live.active ? live.session : nil) ?? (voiceOn ? v.session : nil)
+        let startingNew = (live.active && live.fromNew && live.session == nil) || (voiceOn && v.newSession != nil && v.session == nil)
+        let keeps = state.keepsLive(talking: talking, startingNew: startingNew)
+        content.onChange(of: keeps) { _, now in if !now { app.live.end() } }
     }
 }
 
@@ -314,7 +345,8 @@ struct LimitLine: View {
     }
 }
 
-/// Swipe back keeps working with the system back button hidden for the navigation button.
+/// Swipe back keeps working with the system back button hidden for the navigation button. In the app's own stack (not
+/// in a sheet) it asks the screen on top first, as back does.
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     override open func viewDidLoad() {
         super.viewDidLoad()
@@ -322,6 +354,7 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+        guard viewControllers.count > 1 else { return false }
+        return presentingViewController != nil || Navigator.shown?.swipeBackMayStart() != false
     }
 }

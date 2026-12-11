@@ -144,6 +144,8 @@ public struct ChatLog: Equatable, Sendable {
         var text: String
         var spoken: Bool
         var failed = false
+        /// What goes to the Mac when it differs from what the chat shows (`text` is then `session.send`'s `display`).
+        var message: String?
     }
 
     /// After the first `count` confirmed messages, or right after the pending message `after`.
@@ -171,6 +173,8 @@ public struct ChatLog: Equatable, Sendable {
     public private(set) var denials: [String] = []
     /// What the session suggests adding to the knowledge base, waiting for the user.
     public private(set) var suggestions: [Suggestion] = []
+    /// A question from Ask Mindmill: where it most likely belongs if kept (`plan`/`build`); nil from older Macs.
+    public private(set) var fileGuess: String?
 
     public init() {}
 
@@ -216,6 +220,7 @@ public struct ChatLog: Equatable, Sendable {
         }
         denials = result.strings("denials")
         suggestions = Suggestion.list(result)
+        fileGuess = result.string("fileGuess")
         if askedSince > 0, let total, total < askedSince { return true }
         let kept = askedSince == 0 ? [] : Array(confirmed.prefix(askedSince))
         let fresh = result.objects("items").enumerated().map { ChatItem.parse($0.element, id: kept.count + $0.offset) }
@@ -234,11 +239,12 @@ public struct ChatLog: Equatable, Sendable {
     /// `session.changed` says how many there are: is a fetch needed?
     public func isBehind(count: Int?) -> Bool { count == nil || count != confirmed.count }
 
-    /// A message on its way, shown at once; the key it is known by until the Mac's copy arrives.
+    /// A message on its way, shown at once; the key it is known by until the Mac's copy arrives. With `display`, the
+    /// chat shows that (as the Mac will) while `text` is what is sent.
     @discardableResult
-    public mutating func addPending(_ text: String, spoken: Bool = false) -> Int {
+    public mutating func addPending(_ text: String, display: String? = nil, spoken: Bool = false) -> Int {
         keys += 1
-        pending.append(Pending(key: keys, text: text, spoken: spoken))
+        pending.append(Pending(key: keys, text: display ?? text, spoken: spoken, message: display == nil ? nil : text))
         return keys
     }
 
@@ -257,11 +263,12 @@ public struct ChatLog: Equatable, Sendable {
         pending = pending.map { var p = $0; if p.key == key { p.failed = true }; return p }
     }
 
-    /// A failed message goes again: its text and whether it was said, or nil when it is gone.
-    public mutating func retryPending(key: Int) -> (text: String, spoken: Bool)? {
+    /// A failed message goes again: its text, what the chat shows for it (nil: the text), and whether it was said, or
+    /// nil when it is gone.
+    public mutating func retryPending(key: Int) -> (text: String, display: String?, spoken: Bool)? {
         guard let p = pending.first(where: { $0.key == key }) else { return nil }
         pending = pending.map { var q = $0; if q.key == key { q.failed = false }; return q }
-        return (p.text, p.spoken)
+        return (p.message ?? p.text, p.message == nil ? nil : p.text, p.spoken)
     }
 
     /// Something the phone said or noticed, shown after everything there now.

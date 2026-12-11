@@ -140,19 +140,49 @@ enum Load<T> {
     var value: T? { if case .loaded(let v) = self { return v }; return nil }
 }
 
-/// Loads something from the Mac, again on `index.changed` and on pull to refresh, and shows a placeholder, the
-/// content, or the failure with Retry. Everything is top-aligned.
+/// Loads something from the Mac, again on `index.changed`, when `trigger` changes and on pull to refresh, and shows
+/// a placeholder, the content, or the failure with Retry. Everything is top-aligned. A place on screen (where
+/// `Loading` is written, and its `key`) starts from what it showed last, while it loads again. Reloads asked for while
+/// one runs wait for it and then run once, so a stream of changes (a session talking live) never keeps it from loading.
 struct Loading<T, Content: View>: View {
     @Environment(AppModel.self) private var app
-    var key: String = ""
+    let key: String
+    let trigger: AnyHashable
+    let site: String
     let load: @MainActor () async throws -> T
     @ViewBuilder let content: (T, @escaping () async -> Void) -> Content
-    @State private var state: Load<T> = .loading
+    @State private var value: T?
+    @State private var valueKey: String?
+    @State private var failure: String?
+    @State private var reloads = Reloads()
+
+    init(key: String = "", trigger: AnyHashable = 0, fileID: String = #fileID, line: Int = #line,
+         load: @escaping @MainActor () async throws -> T,
+         @ViewBuilder content: @escaping (T, @escaping () async -> Void) -> Content) {
+        self.key = key
+        self.trigger = trigger
+        site = "\(fileID):\(line)"
+        self.load = load
+        self.content = content
+    }
+
+    private var cacheKey: String { "\(site)|\(key)" }
 
     var body: some View {
+        let shown: T? = valueKey == key ? value : (app.lastLoaded[cacheKey] as? T) ?? value
         Group {
-            switch state {
-            case .loading:
+            if let shown {
+                content(shown, reload)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let failure {
+                            ErrorRetry(message: failure) { Task { await reload() } }
+                                .padding(.horizontal, 16)
+                                .background(.bar)
+                        }
+                    }
+            } else if let failure {
+                List { ErrorRetry(message: failure) { Task { await reload() } } }
+            } else {
                 List {
                     ForEach(0..<4, id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 6) {
@@ -162,53 +192,50 @@ struct Loading<T, Content: View>: View {
                         .redacted(reason: .placeholder)
                     }
                 }
-            case .failed(let m):
-                List { ErrorRetry(message: m) { Task { await reload() } } }
-            case .loaded(let v):
-                content(v, reload)
             }
         }
         .refreshable { await reload() }
-        .task(id: "\(key)#\(app.refresh)") { await reload() }
+        .task(id: "\(key)#\(trigger)#\(app.refresh)") { reloads.ask(fetch) }
     }
 
-    func reload() async {
+    func reload() async { await reloads.ask(fetch).value }
+
+    private func fetch() async {
+        let k = key
+        let place = cacheKey
         do {
             let v = try await load()
-            state = .loaded(v)
-        } catch is CancellationError {
+            app.lastLoaded[place] = v
+            value = v
+            valueKey = k
+            failure = nil
         } catch {
-            if case .loaded = state { app.done(error.userMessage, error: true) } else { state = .failed(error.userMessage) }
+            if !error.isCancellation { failure = error.userMessage }
         }
     }
 }
 
-/// Messages for the user, in the layout under the content: never floating over it.
+/// Messages for the user, in the layout under the top bar: never floating over the content.
 struct NoticeBar: View {
     @Environment(AppModel.self) private var app
     var go: (Route) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            if let n = app.flash { bar(n, close: app.dismissFlash) }
-            if let n = app.notice { bar(n, close: app.dismissNotice) }
+            if let n = app.notice { bar(n) }
         }
-        .animation(.default, value: app.flash)
         .animation(.default, value: app.notice)
     }
 
-    private func bar(_ n: Notice, close: @escaping () -> Void) -> some View {
+    private func bar(_ n: Notice) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: n.error ? "exclamationmark.circle" : "checkmark.circle")
-                .foregroundStyle(n.error ? Brand.needsYou : Brand.done)
+            Image(systemName: n.error ? "exclamationmark.circle" : "info.circle")
+                .foregroundStyle(n.error ? Brand.needsYou : Brand.accent)
             Text(n.text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             if let a = n.action, let r = n.route {
-                Button(a) { close(); go(r) }.buttonStyle(.borderless).fontWeight(.semibold)
+                Button(a) { app.dismissNotice(); go(r) }.buttonStyle(.borderless).fontWeight(.semibold)
             }
-            if let u = n.undo {
-                Button(u.title) { close(); u.run() }.buttonStyle(.borderless).fontWeight(.semibold)
-            }
-            Button { close() } label: { Image(systemName: "xmark") }
+            Button { app.dismissNotice() } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Dismiss")
@@ -217,7 +244,7 @@ struct NoticeBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

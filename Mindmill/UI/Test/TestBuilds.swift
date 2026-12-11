@@ -82,7 +82,7 @@ final class TestBuilds {
             _ = try await app.call("test.remove", jsonOf(("delivery", d.id)))
         } catch {
             list.insert(d, at: at)
-            app.done("Couldn't remove it. \(error.userMessage)", error: true)
+            app.problem("Couldn't remove it. \(error.userMessage)")
         }
     }
 
@@ -91,20 +91,13 @@ final class TestBuilds {
     func request(_ app: AppModel, target: TestTarget, scope: String?, session: String?) {
         follow(app)
         let mac = app.connection.pairedMacName ?? "the Mac"
-        if starting.contains(target.id) {
-            if !screenVisible { app.show("\(mac) is building \(target.title) already.", action: "Open Test", route: .test) }
-            return
-        }
+        if starting.contains(target.id) { return }
         let asked = Date()
         askedAt[target.id] = asked
         starting.insert(target.id)
         problems[target.id] = nil
         let latestThen = BuildProgress.latest(target.id, list.of(scope: scope))
         func noBuild(_ why: String) { problems[target.id] = BuildProblem.of(why, latest: latestThen) }
-        if !screenVisible {
-            app.show("Building \(target.title) on \(mac). " + (target.isApp ? "Test asks to install it when it's ready." : "Test has it when it's ready."),
-                     action: "Open Test", route: .test)
-        }
         Task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             app.bumpRefresh()
@@ -122,23 +115,15 @@ final class TestBuilds {
                 if o.ok, !failed, let d = Delivery.parse(o.data), case .installLink(let u) = d.action, UIApplication.shared.applicationState == .active {
                     await UIApplication.shared.open(u)
                 }
-                if !screenVisible {
-                    switch o.status {
-                    case .done:
-                        if failed { app.show(o.speech.isEmpty ? "Building \(target.title) didn't work." : o.speech, action: "Open Test", route: .test, error: true) }
-                        else { app.show(o.speech.isEmpty ? "Delivered \(target.title)." : o.speech, action: "Open Test", route: .test) }
-                    case .failed:
-                        app.show(o.speech.isEmpty ? "Building \(target.title) didn't work." : o.speech, action: "Open Test", route: .test, error: true)
-                    case .cancelled: app.done("Cancelled.")
-                    case .needsConfirmation: break
-                    }
+                if !screenVisible && (failed || o.status == .failed) {
+                    app.problem(o.speech.isEmpty ? "Building \(target.title) didn't work." : o.speech, action: "Open Test", route: .test)
                 }
             } catch {
                 let offline = (error as? RemoteError)?.code == ErrorCode.offline
                 noBuild(sent.on && offline
                     ? "The connection to \(mac) closed before it answered. It may still be building: Test shows how it went once the phone is connected again."
                     : error.userMessage)
-                if !screenVisible { app.show(error.userMessage, action: "Open Test", route: .test, error: true) }
+                if !screenVisible && !error.isCancellation { app.problem(error.userMessage, action: "Open Test", route: .test) }
             }
             if askedAt[target.id] == asked {
                 askedAt[target.id] = nil
@@ -149,19 +134,17 @@ final class TestBuilds {
     }
 
     /// Asks the Mac to have a session fix `d` (`test.fix`), which then builds it again. Nil when asking failed,
-    /// which `done` already said.
+    /// which `problem` already said.
     func fix(_ app: AppModel, _ d: Delivery, note: String, newSession: Bool) async -> FixAsked? {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let r = try await app.call("test.fix", jsonOf(("delivery", d.id), ("text", text.isEmpty ? nil : text), ("new", newSession ? true : nil)), timeout: 60)
-            let asked = FixAsked.parse(r)
-            app.done(asked?.speech ?? "Asked \(app.connection.pairedMacName ?? "the Mac") to fix it.")
             app.bumpRefresh()
-            return asked
+            return FixAsked.parse(r)
         } catch let e as RemoteError where e.isMissingOnMac {
-            app.done(FixAsked.updateMac, error: true)
+            app.problem(FixAsked.updateMac)
         } catch {
-            app.done(error.userMessage, error: true)
+            app.problem(error)
         }
         return nil
     }

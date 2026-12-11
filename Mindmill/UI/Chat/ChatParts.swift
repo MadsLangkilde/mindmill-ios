@@ -2,7 +2,8 @@ import MindmillCore
 import SwiftUI
 
 /// A Claude reply: its Markdown, and its options as buttons when it can be answered now (else as a plain list). The
-/// cross dismisses the question the session waits on.
+/// cross dismisses the question the session waits on. Pages a ```capture block asks for get a button each that opens
+/// them to share.
 struct AssistantMessage: View {
     let session: String
     let index: Int
@@ -30,6 +31,12 @@ struct AssistantMessage: View {
                         ChoiceButtons(choices: c, answer: answer)
                     } else {
                         ChoiceList(choices: c)
+                    }
+                case .capture(let urls):
+                    if session.isEmpty {
+                        CaptureLinks(urls: urls)
+                    } else {
+                        ForEach(urls, id: \.self) { CaptureButton(session: session, url: $0) }
                     }
                 }
             }
@@ -304,6 +311,92 @@ struct PermissionCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+/// In place of the message box for a Claude Code background session a project's skill started: its lead talks to it,
+/// and the user answers it in Terminal on the Mac, or here when the Mac says what it waits for (`background.prompt`,
+/// answered with `session.backgroundAnswer`). Stop stops it (`session.stop`).
+struct BackgroundSessionCard: View {
+    @Environment(AppModel.self) private var app
+    let session: String
+    let state: String
+    var prompt: BackgroundPrompt?
+    var changed: () async -> Void = {}
+    @State private var stopping = false
+    @State private var answering = false
+
+    var body: some View {
+        let blocked = state == "blocked"
+        VStack(alignment: .leading, spacing: 8) {
+            if blocked, let prompt {
+                Label("It waits for your answer in Claude Code", systemImage: "terminal")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Brand.needsYou)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !prompt.title.isEmpty {
+                        Text(prompt.title).font(.subheadline.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !prompt.detail.isEmpty {
+                        Text(prompt.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .textSelection(.enabled)
+                ForEach(Array(prompt.options.enumerated()), id: \.offset) { i, option in
+                    Button { answer(i) } label: {
+                        Text(option)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(answering)
+                }
+            } else {
+                Label(blocked ? "It waits for you in Claude Code, for a permission or an answer. Open it on the Mac in Terminal to answer."
+                              : "Claude Code runs this session in the background, and its lead talks to it. To write to it, open it on the Mac in Terminal.",
+                      systemImage: "terminal")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if state != "stopped" {
+                Button(stopping ? "Stopping…" : "Stop") {
+                    stopping = true
+                    Task {
+                        do {
+                            _ = try await app.call("session.stop", jsonOf(("id", session)))
+                            await changed()
+                        } catch {
+                            app.problem(error)
+                        }
+                        stopping = false
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(stopping)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((blocked ? Brand.needsYou : Color.secondary).opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func answer(_ option: Int) {
+        answering = true
+        Task {
+            defer { answering = false }
+            do {
+                _ = try await app.call("session.backgroundAnswer", jsonOf(("id", session), ("option", option)))
+                await changed()
+            } catch let e as RemoteError where e.code == "gone" {
+                await changed()
+            } catch let e as RemoteError where e.isUnknownMethod {
+                app.problem("Update Mindmill on the Mac to answer this here.")
+            } catch {
+                app.problem(error)
+            }
+        }
     }
 }
 

@@ -12,7 +12,7 @@ struct GoalsView: View {
     @State private var showDone = false
 
     var body: some View {
-        Loading(key: "\(tick)") {
+        Loading(trigger: tick) {
             try await app.workData("goals.list").objects("goals").map(Goal.parse)
         } content: { goals, _ in
             List {

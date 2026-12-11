@@ -10,7 +10,7 @@ extension AppModel {
     }
 
     /// Runs an action the user already said yes to on the phone (a delete asked with a dialog): when the Mac asks
-    /// again, the yes is given for them. Says how it went like `runAndReport`.
+    /// again, the yes is given for them. Says why when it fails, like `runAndReport`.
     @discardableResult
     func runAfterYes(_ name: String, _ params: JSONObject) async -> ActionOutcome? {
         do {
@@ -18,17 +18,17 @@ extension AppModel {
             if o.status == .needsConfirmation, let token = o.token {
                 o = ActionOutcome.parse(try await call("action.confirm", jsonOf(("token", token))))
             }
-            done(o.speech.isEmpty ? (o.ok ? "Done." : "That didn't work.") : o.speech, error: !o.ok)
+            if !o.ok && o.status != .cancelled { problem(o.speech.isEmpty ? "That didn't work." : o.speech) }
             return o
         } catch {
-            done(error.userMessage, error: true)
+            problem(error)
             return nil
         }
     }
 }
 
 extension View {
-    /// For a sheet: the Mac's yes-or-no questions and the messages at the bottom show over the sheet too, where the
+    /// For a sheet: the Mac's yes-or-no questions and the messages under the top show in the sheet too, where the
     /// screen under it can't show them.
     func workSheetChrome() -> some View { modifier(WorkSheetChrome()) }
 }
@@ -40,7 +40,7 @@ private struct WorkSheetChrome: ViewModifier {
         content
             .scrollContentBackground(.hidden)
             .background(Brand.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar(go: { _ in }) }
+            .safeAreaInset(edge: .top, spacing: 0) { NoticeBar(go: { _ in }) }
             .alert("Are you sure?", isPresented: Binding(get: { app.confirmations.pending != nil }, set: { if !$0 { app.confirmations.answer(false) } }),
                    presenting: app.confirmations.pending) { _ in
                 Button("Yes") { app.confirmations.answer(true) }

@@ -60,7 +60,7 @@ private struct SkillsPart: View {
     let version: Int
 
     var body: some View {
-        Loading(key: "\(app.currentScope ?? "")#\(version)") {
+        Loading(key: app.currentScope ?? "", trigger: version) {
             SkillInfo.list(try await app.call("skills.list", jsonOf(("scope", app.currentScope))))
         } content: { skills, _ in
             let groups = SkillGroups.of(skills)
@@ -121,7 +121,7 @@ private struct PluginsPart: View {
     @State private var tick = 0
 
     var body: some View {
-        Loading(key: "\(searched)#\(version)#\(tick)") {
+        Loading(key: searched, trigger: "\(version)#\(tick)") {
             try await load()
         } content: { loaded, _ in
             List {
@@ -159,7 +159,7 @@ private struct PluginsPart: View {
         }
         .alert("Uninstall \(uninstalling?.name ?? "")?", isPresented: Binding(get: { uninstalling != nil }, set: { if !$0 { uninstalling = nil } }),
                presenting: uninstalling) { pl in
-            Button("Uninstall", role: .destructive) { run(pl.id, "plugin.uninstall", jsonOf(("id", pl.id)), "Uninstalled \(pl.name).") }
+            Button("Uninstall", role: .destructive) { run(pl.id, "plugin.uninstall", jsonOf(("id", pl.id))) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Its skills and tools go away for new sessions.") }
     }
@@ -181,7 +181,7 @@ private struct PluginsPart: View {
         return VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: Binding(get: { on }, set: { v in
                 enabled[pl.id] = v
-                run(pl.id, "plugin.set", jsonOf(("id", pl.id), ("enabled", v)), v ? "\(pl.name) is on." : "\(pl.name) is off.")
+                run(pl.id, "plugin.set", jsonOf(("id", pl.id), ("enabled", v)))
             })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pl.name)
@@ -204,21 +204,20 @@ private struct PluginsPart: View {
             if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(.secondary) }
             if !a.description.isEmpty { Text(a.description).font(.footnote).fixedSize(horizontal: false, vertical: true) }
             Button(busy.contains(a.id) ? "Installing…" : "Install") {
-                run(a.id, "plugin.install", jsonOf(("id", a.id)), "Installed \(a.name). It works in sessions started from now on.")
+                run(a.id, "plugin.install", jsonOf(("id", a.id)))
             }
             .buttonStyle(.bordered)
             .disabled(busy.contains(a.id))
         }
     }
 
-    private func run(_ id: String, _ method: String, _ params: JSONObject, _ said: String) {
+    private func run(_ id: String, _ method: String, _ params: JSONObject) {
         busy.insert(id)
         Task {
             do {
                 _ = try await app.call(method, params, timeout: pluginTimeout)
-                app.done(said)
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
                 enabled[id] = nil
             }
             busy.remove(id)
@@ -241,7 +240,7 @@ private struct ToolsPart: View {
     @State private var problem: String?
 
     var body: some View {
-        Loading(key: "\(version)#\(tick)") {
+        Loading(trigger: "\(version)#\(tick)") {
             McpServers.parse(try await app.call("mcp.list"))
         } content: { servers, _ in
             List {
@@ -311,7 +310,6 @@ private struct ToolsPart: View {
             do {
                 _ = try await app.call("mcp.add", jsonOf(("name", n), ("url", url.trimmingCharacters(in: .whitespaces)), ("transport", transport)),
                                        timeout: pluginTimeout)
-                app.done("Added \(n).")
                 name = ""
                 url = ""
                 adding = false
@@ -327,9 +325,8 @@ private struct ToolsPart: View {
         Task {
             do {
                 _ = try await app.call("mcp.remove", jsonOf(("name", s.name)))
-                app.done("Removed \(s.name).")
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             tick += 1
         }
@@ -523,7 +520,6 @@ struct SkillEditorView: View {
         Task {
             do {
                 _ = try await app.call("skill.save", params([("name", n), ("content", text)]))
-                app.done("Saved /\(n).")
                 dismiss()
             } catch {
                 problem = error.userMessage
@@ -537,7 +533,6 @@ struct SkillEditorView: View {
         Task {
             do {
                 _ = try await app.call("skill.delete", params([("name", name)]))
-                app.done("Deleted /\(name).")
                 dismiss()
             } catch {
                 problem = error.userMessage

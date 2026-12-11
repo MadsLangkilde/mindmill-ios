@@ -27,7 +27,6 @@ struct InstancesView: View {
                             NewInstanceForm(mac: mac) { answer, name in
                                 creating = false
                                 if !answer.switching {
-                                    app.done("Created \(name).")
                                     Task { await reload() }
                                 }
                             } cancel: { creating = false }
@@ -64,7 +63,6 @@ struct InstancesView: View {
         Task {
             do {
                 if try await !app.switchInstance(i.id, name: i.name) {
-                    app.done("\(i.name) is open already.")
                     app.bumpRefresh()
                 }
             } catch {

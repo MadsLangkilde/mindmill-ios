@@ -103,6 +103,7 @@ public enum SpokenText {
             switch part {
             case .text(let t): said.append(prose(t))
             case .choices(let c): said.append(options(c.options.map(\.label), language: language))
+            case .capture: break
             }
         }
         let text = said.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: " ")

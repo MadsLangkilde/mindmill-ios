@@ -51,10 +51,10 @@ struct NoteActions: View {
             switch o.status {
             case .cancelled, .needsConfirmation: return nil
             case .done where session != nil: return session
-            default: app.done(o.speech.isEmpty ? "That didn't work." : o.speech, error: true)
+            default: app.problem(o.speech.isEmpty ? "That didn't work." : o.speech)
             }
         } catch {
-            app.done(error.userMessage, error: true)
+            app.problem(error)
         }
         return nil
     }
@@ -110,14 +110,14 @@ struct NewNoteView: View {
     private func toggleDictation() {
         if dictation.listening { dictation.stop(); return }
         if app.voice.active {
-            app.done("End the voice conversation first: both need the microphone.", error: true)
+            app.problem("End the voice conversation first: both need the microphone.")
             return
         }
         Task {
             await dictation.start(locale: .current) { heard in
                 let now = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = now.isEmpty ? heard : now + " " + heard
-            } problem: { app.done($0, error: true) }
+            } problem: { app.problem($0) }
         }
     }
 
@@ -141,7 +141,6 @@ struct NewNoteView: View {
                     id = try await app.call("entry.new", jsonOf(("scope", app.currentScope), ("section", "notes"),
                                                                 ("title", t.isEmpty ? NoteText.titleFrom(body) : t), ("body", body))).text("id")
                 }
-                app.done("Noted.")
                 if let id, !id.isEmpty { replaceScreen(.entry(id: id)) } else { dismiss() }
             } catch {
                 problem = error.userMessage

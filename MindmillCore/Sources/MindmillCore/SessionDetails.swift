@@ -37,6 +37,83 @@ public struct ChoiceOption: Equatable, Sendable, Hashable {
 }
 
 /// `asks` on a session: a question it put to the overview session, which the user may answer too (`session.send`).
+/// `background` on a session: its Claude Code id and name, `attach`, the command that opens it in Terminal, and while it
+/// is blocked, `prompt`, what it waits for in Claude Code.
+public struct SessionBackground: Equatable, Sendable, Hashable {
+    public var id: String
+    public var name: String
+    public var attach: String
+    public var prompt: BackgroundPrompt?
+
+    public init(id: String, name: String, attach: String, prompt: BackgroundPrompt? = nil) {
+        self.id = id
+        self.name = name
+        self.attach = attach
+        self.prompt = prompt
+    }
+
+    public static func parse(_ o: JSONObject?) -> SessionBackground? {
+        guard let o else { return nil }
+        return SessionBackground(id: o.text("id") ?? "", name: o.string("name") ?? "", attach: o.string("attach") ?? "",
+                                 prompt: BackgroundPrompt.parse(o.obj("prompt")))
+    }
+}
+
+/// `background.prompt`: a permission, a new MCP server or a question; answered by the option's index
+/// (`session.backgroundAnswer`).
+public struct BackgroundPrompt: Equatable, Sendable, Hashable {
+    public var title: String
+    public var detail: String
+    public var options: [String]
+
+    public init(title: String, detail: String = "", options: [String]) {
+        self.title = title
+        self.detail = detail
+        self.options = options
+    }
+
+    public static func parse(_ o: JSONObject?) -> BackgroundPrompt? {
+        guard let o else { return nil }
+        let title = (o.string("title") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let options = o.strings("options")
+        if title.isEmpty && options.isEmpty { return nil }
+        return BackgroundPrompt(title: title, detail: (o.string("detail") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                options: options)
+    }
+}
+
+/// `trustAsk` on a session: the folders to trust in Claude Code, and why.
+public struct TrustAsk: Equatable, Sendable, Hashable {
+    public var folders: [String]
+    public var why: String
+
+    public init(folders: [String], why: String = "") {
+        self.folders = folders
+        self.why = why
+    }
+
+    public var title: String { folders.count == 1 ? "Trust this folder in Claude Code?" : "Trust these folders in Claude Code?" }
+
+    public var caption: String {
+        (why.isEmpty ? "" : why + ". ") + "Claude Code can then run sessions there that read and change its files, as the trust prompt in a terminal allows."
+    }
+
+    public static func parse(_ o: JSONObject?) -> TrustAsk? {
+        guard let o else { return nil }
+        let folders = o.strings("folders").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !folders.isEmpty else { return nil }
+        return TrustAsk(folders: folders, why: o.string("why")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+    }
+
+    /// /Users/me/projects/app as ~/projects/app.
+    public static func tilde(_ path: String) -> String {
+        let parts = path.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count >= 3, parts[0].isEmpty, parts[1] == "Users", !parts[2].isEmpty else { return path }
+        guard let slash = parts[2].firstIndex(of: "/") else { return "~" }
+        return "~" + parts[2][slash...]
+    }
+}
+
 public struct SessionAsk: Equatable, Sendable, Hashable {
     public var question: String
     public var options: [ChoiceOption]

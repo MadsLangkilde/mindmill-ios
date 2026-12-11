@@ -219,7 +219,7 @@ struct MeetingNotesView: View {
             shown = f
         } catch is CancellationError {
         } catch {
-            if case .loaded = page, shown == f { app.done(error.userMessage, error: true) } else { page = .failed(error.userMessage) }
+            if case .loaded = page, shown == f { app.problem(error) } else { page = .failed(error.userMessage) }
         }
     }
 }
@@ -449,14 +449,13 @@ struct MeetingNoteView: View {
             saved = nil
         } catch is CancellationError {
         } catch {
-            if case .loaded = lookup { app.done(error.userMessage, error: true) } else { lookup = .failed(error.userMessage) }
+            if case .loaded = lookup { app.problem(error) } else { lookup = .failed(error.userMessage) }
         }
     }
 
     private func save() async {
         guard let params = MeetingNotesApi.saveParams(id: id, before: note, summary: summary, notes: notes) else {
             editing = false
-            app.done("Nothing changed.")
             return
         }
         busy = true
@@ -470,10 +469,9 @@ struct MeetingNoteView: View {
             }
             saved = updated
             editing = false
-            app.done("Saved the notes of \(back?.title ?? note?.title ?? title).")
             app.bumpRefresh()
         } catch {
-            app.done(error.userMessage, error: true)
+            app.problem(error)
         }
     }
 }

@@ -28,19 +28,19 @@ struct DrawerContent: View {
                 .padding(.vertical, 6)
                 ModeSwitch(mode: mode, badges: Dictionary(uniqueKeysWithValues: Mode.allCases.map {
                     ($0, DrawerModel.modeBadge(app.structure.sections($0), mode: $0, inbox: inbox))
-                })) { navigator.state.switchMode($0) }
+                })) { navigator.switchMode($0) }
                 .padding(.bottom, 6)
                 places
                 Divider().padding(.vertical, 8).padding(.horizontal, 12)
                 DrawerRow(title: "New session", symbol: "plus", selected: isNewSessionOnTop) {
-                    navigator.state.openFromDrawer(navigator.state.top.newSessionFrom(mode: mode, ask: false))
+                    navigator.openFromDrawer(navigator.state.top.newSessionFrom(mode: mode, ask: false))
                     close()
                 }
                 HStack {
                     Text("\(mode.title) sessions").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button("All") {
-                        navigator.state.select(.sessions(space: mode.rawValue, filter: nil))
+                        navigator.select(.sessions(space: mode.rawValue, filter: nil))
                         close()
                     }
                     .font(.subheadline.weight(.medium))
@@ -99,7 +99,7 @@ struct DrawerContent: View {
             let badge = DrawerModel.badge(s, mode: mode, inbox: inbox)
             DrawerRow(title: s.title, symbol: s.id == "more" ? "ellipsis" : sectionSymbol(s), badge: badge,
                       selected: navigator.state.place.root == route && !navigator.state.canGoUp) {
-                navigator.state.select(route)
+                navigator.select(route)
                 close()
             }
         }
@@ -120,7 +120,7 @@ struct DrawerContent: View {
         }
         ForEach(shown) { s in
             DrawerSessionRow(session: s, open: isOpen(s)) {
-                navigator.state.openFromDrawer(openRoute(s))
+                navigator.openFromDrawer(openRoute(s))
                 close()
             }
         }

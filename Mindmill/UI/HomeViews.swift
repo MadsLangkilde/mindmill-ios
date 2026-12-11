@@ -16,7 +16,7 @@ struct HomeView: View {
     }
 
     var body: some View {
-        Loading(key: "\(app.currentScope ?? "")#\(tick)") {
+        Loading(key: app.currentScope ?? "", trigger: tick) {
             async let o = try? app.runAction("overview", jsonOf(("scope", app.currentScope)))
             async let s = try? app.call("sessions.list")
             async let e = try? app.runAction("calendar.upcoming", jsonOf(("days", 1)))
@@ -108,7 +108,7 @@ struct BuildHomeView: View {
     }
 
     var body: some View {
-        Loading(key: "\(app.currentScope ?? "")#\(tick)") {
+        Loading(key: app.currentScope ?? "", trigger: tick) {
             async let s = app.call("sessions.list")
             async let w = try? app.call("tracker.items", jsonOf(("scope", app.currentScope), ("mine", true)))
             async let r = try? app.runAction("prs.reviews")
@@ -511,7 +511,6 @@ struct MoreView: View {
         ]
         return [
             ("Ask and do", [
-                Row(title: "Ask Mindmill", subtitle: "Ask for anything in your own words, typed or said", symbol: "sparkles", route: .newSession(space: app.mode.rawValue)),
                 Row(title: "Voice", subtitle: "Talk to Mindmill, hands free", symbol: "mic", route: .voice),
                 Row(title: "All actions", subtitle: "Everything the Mac can do, by area, with a form for each", symbol: "bolt", route: .allActions(area: nil)),
                 Row(title: "Strategies", subtitle: "How Build sessions work", symbol: "point.3.connected.trianglepath.dotted",

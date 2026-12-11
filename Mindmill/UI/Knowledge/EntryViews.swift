@@ -88,9 +88,8 @@ struct EntriesView: View {
         Task {
             do {
                 _ = try await app.call(approve ? "inbox.approve" : "inbox.reject", jsonOf(("ids", [e.id])))
-                app.done(approve ? "Approved “\(e.title)”." : "Declined “\(e.title)”.")
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             await reload()
             deciding.remove(e.id)
@@ -266,10 +265,9 @@ private struct EntryDetail: View {
             do {
                 _ = try await app.call("entry.save", doc.changes(title: title, summary: summary, tags: tags, body: text))
                 editing = false
-                app.done("Saved.")
                 await reload()
             } catch {
-                app.done("Not saved: \(error.userMessage)", error: true)
+                app.problem("Not saved: \(error.userMessage)")
             }
         }
     }
@@ -376,7 +374,6 @@ struct NewEntryView: View {
                 let r = try await app.call("entry.new", jsonOf(("scope", app.currentScope), ("section", section), ("title", t),
                                                                ("summary", s.isEmpty ? nil : s), ("tags", tags.isEmpty ? nil : tags),
                                                                ("body", text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text)))
-                app.done("Added “\(t)”.")
                 dismiss()
                 if let id = r.text("id"), !id.isEmpty {
                     try? await Task.sleep(nanoseconds: 450_000_000)

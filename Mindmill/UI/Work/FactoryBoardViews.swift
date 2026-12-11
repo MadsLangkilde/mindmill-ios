@@ -25,7 +25,7 @@ final class FactoryBoardSource {
             }
         } catch is CancellationError {
         } catch {
-            if board == nil { failure = error.userMessage } else { app.done(error.userMessage, error: true) }
+            if board == nil { failure = error.userMessage } else { app.problem(error) }
         }
     }
 
@@ -525,7 +525,6 @@ struct FactoryItemView: View {
         Task {
             do {
                 _ = try await app.call("session.send", jsonOf(("id", session), ("text", text)))
-                app.done("Sent.")
             } catch {
                 app.notSent(error)
             }

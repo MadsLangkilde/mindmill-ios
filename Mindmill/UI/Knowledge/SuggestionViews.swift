@@ -43,9 +43,8 @@ struct SuggestionCards: View {
             do {
                 _ = try await app.call(add ? "inbox.approve" : "inbox.reject", jsonOf(("ids", ids)))
                 gone.formUnion(ids)
-                app.done(Suggestion.doneText(list, added: add))
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             busy.subtract(ids)
             await changed()
@@ -120,9 +119,8 @@ struct SharingRow: View {
             do {
                 let r = try await app.call("entry.share", jsonOf(("id", entryId), ("shared", shared)))
                 changed(sharing.after(r, shared: shared))
-                app.done(shared ? "Shared: it goes into the project's next commit." : "Private now.")
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             busy = false
         }

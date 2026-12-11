@@ -311,8 +311,6 @@ private struct ProjectEditorForm: View {
         defer { saving = false }
         do {
             _ = try await app.call("projects.config.save", draft.forSave())
-            let t = draft.title.trimmingCharacters(in: .whitespaces)
-            app.done(draft.isNew ? "Created \(t)." : "Saved \(t).")
             try? await app.connection.refreshState()
             app.bumpRefresh()
             dismiss()

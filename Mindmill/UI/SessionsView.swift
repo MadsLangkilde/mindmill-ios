@@ -1,30 +1,23 @@
 import MindmillCore
 import SwiftUI
 
-/// Archiving and unarchiving sessions, shown at once (an override until the list says so too), with Undo. Archiving
-/// an incognito session deletes it.
+/// Archiving and unarchiving sessions, shown at once (an override until the list says so too). Archiving an incognito
+/// session deletes it.
 @MainActor
 @Observable
 final class SessionArchive {
     static let shared = SessionArchive()
     var overrides: [String: Bool] = [:]
 
-    func toggle(_ app: AppModel, id: String, title: String, archive: Bool, incognito: Bool = false) {
+    func toggle(_ app: AppModel, id: String, archive: Bool) {
         overrides[id] = archive
         Task {
             do {
                 _ = try await app.call("session.archive", jsonOf(("id", id), ("archived", archive)))
                 app.bumpRefresh()
-                if archive && incognito {
-                    app.done("Deleted “\(title)”.")
-                } else {
-                    app.done(archive ? "Archived “\(title)”." : "Restored “\(title)”.", undo: "Undo") { [weak self] in
-                        self?.toggle(app, id: id, title: title, archive: !archive)
-                    }
-                }
             } catch {
                 overrides[id] = nil
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
         }
     }
@@ -51,7 +44,7 @@ struct SessionsView: View {
     private var build: Bool { space == "build" }
 
     var body: some View {
-        Loading(key: "\(space)#\(filter ?? "")#\(app.currentScope ?? "")#\(tick)") {
+        Loading(key: "\(space)#\(filter ?? "")#\(app.currentScope ?? "")", trigger: tick) {
             async let listed = app.call("sessions.list", jsonOf(("scope", build ? nil : app.currentScope), ("archived", true)))
             var factories: [Factory] = []
             if build && filter == nil, let r = try? await app.workData("factories.status", jsonOf(("scope", app.currentScope))) {
@@ -228,7 +221,7 @@ struct SessionsView: View {
     private func archiveTitle(_ s: SessionInfo) -> String { s.archived ? "Unarchive" : s.incognito ? "Delete" : "Archive" }
 
     private func toggleArchive(_ s: SessionInfo) {
-        if s.archived { restoring = s } else { SessionArchive.shared.toggle(app, id: s.id, title: s.title, archive: true, incognito: s.incognito) }
+        if s.archived { restoring = s } else { SessionArchive.shared.toggle(app, id: s.id, archive: true) }
     }
 
     private func open(_ s: SessionInfo) {
@@ -250,8 +243,8 @@ struct SessionsView: View {
         }
     }
 
-    /// `session.restore` brings it back (older Macs: `session.archive` with `archived: false`). A session opens; a
-    /// linked conversation says where it lives; one the Mac no longer has leaves the list.
+    /// `session.restore` brings it back (older Macs: `session.archive` with `archived: false`). A session opens; one
+    /// the Mac no longer has leaves the list, saying why.
     private func restore(_ s: SessionInfo) {
         SessionArchive.shared.overrides[s.id] = false
         Task {
@@ -267,18 +260,14 @@ struct SessionsView: View {
                 case .gone(let message):
                     SessionArchive.shared.overrides[s.id] = nil
                     gone.insert(s.id)
-                    app.done(message)
+                    app.problem(message)
                 case .restored(let back):
                     app.bumpRefresh()
-                    if s.isLink {
-                        app.show("“\(s.title)” is back. \(RestoreOutcome.linkHome(s))", action: linkRoute(s) == nil ? nil : "Open", route: linkRoute(s))
-                    } else {
-                        navigate(.sessionChat(id: s.id, title: back?.title ?? s.title))
-                    }
+                    if !s.isLink { navigate(.sessionChat(id: s.id, title: back?.title ?? s.title)) }
                 }
             } catch {
                 SessionArchive.shared.overrides[s.id] = nil
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
         }
     }

@@ -45,6 +45,16 @@ final class ChatLogMoreTests: XCTestCase {
         XCTAssertEqual(log.suggestions.count, 1)
         XCTAssertEqual(log.session?.incognito, true)
         XCTAssertEqual(log.session?.asks?.options.first, ChoiceOption(label: "A", recommended: true))
+        XCTAssertNil(log.fileGuess)
+    }
+
+    func testWhereAQuestionMostLikelyBelongs() {
+        var log = ChatLog()
+        _ = log.apply(parseJSONObject(#"{"session":{"id":"s","ask":true},"items":[],"count":0,"fileGuess":"build"}"#)!, askedSince: 0)
+        XCTAssertEqual(log.fileGuess, "build")
+        XCTAssertEqual(log.session?.ask, true)
+        log.reset()
+        XCTAssertNil(log.fileGuess)
     }
 
     func testFailedMessagesStayAndGoAgain() {
@@ -146,6 +156,45 @@ final class ReplyPartsTests: XCTestCase {
         XCTAssertTrue(s.asksArchive)
         XCTAssertTrue(s.needsYou)
         XCTAssertFalse(SessionInfo.parse(jsonOf(("id", "b2"))).asksArchive)
+    }
+
+    func testBackgroundSessionsCarryTheirClaudeCodeSession() {
+        let s = SessionInfo.parse(jsonOf(("id", "m1"), ("state", "blocked"), ("lead", "l1"),
+                                         ("background", jsonOf(("id", "bg-42"), ("name", "android-twin"), ("attach", "claude --resume bg-42")))))
+        XCTAssertEqual(s.background, SessionBackground(id: "bg-42", name: "android-twin", attach: "claude --resume bg-42"))
+        XCTAssertEqual(s.lead, "l1")
+        XCTAssertEqual(SessionInfo.parse(jsonOf(("id", "m2"), ("background", jsonOf()))).background, SessionBackground(id: "", name: "", attach: ""))
+        XCTAssertNil(SessionInfo.parse(jsonOf(("id", "m3"))).background)
+    }
+
+    func testBackgroundPromptsSayWhatTheyWaitFor() {
+        let s = SessionInfo.parse(jsonOf(("id", "m1"), ("state", "blocked"),
+                                         ("background", jsonOf(("id", "bg-42"), ("prompt", jsonOf(
+                                             ("title", "Allow Bash?"), ("detail", "./gradlew assembleDebug"),
+                                             ("options", ["Yes", "Yes, and don't ask again", "No"])))))))
+        XCTAssertEqual(s.background?.prompt, BackgroundPrompt(title: "Allow Bash?", detail: "./gradlew assembleDebug",
+                                                             options: ["Yes", "Yes, and don't ask again", "No"]))
+        let bare = SessionInfo.parse(jsonOf(("id", "m2"), ("background", jsonOf(("id", "bg"), ("prompt", jsonOf(
+            ("title", "Use the new MCP server?"), ("options", ["Use it", "Not now"])))))))
+        XCTAssertEqual(bare.background?.prompt, BackgroundPrompt(title: "Use the new MCP server?", options: ["Use it", "Not now"]))
+        XCTAssertNil(SessionInfo.parse(jsonOf(("id", "m3"), ("background", jsonOf(("id", "bg"))))).background?.prompt)
+        XCTAssertNil(SessionInfo.parse(jsonOf(("id", "m4"), ("background", jsonOf(("id", "bg"), ("prompt", jsonOf()))))).background?.prompt)
+    }
+
+    func testTrustAsksCarryFoldersAndWhy() {
+        let s = SessionInfo.parse(jsonOf(("id", "t1"), ("state", "waiting"),
+                                         ("trustAsk", jsonOf(("folders", ["/Users/me/projects/app", "/opt/work"]), ("why", "To start a background session")))))
+        XCTAssertEqual(s.trustAsk?.folders, ["/Users/me/projects/app", "/opt/work"])
+        XCTAssertEqual(s.trustAsk?.title, "Trust these folders in Claude Code?")
+        XCTAssertTrue(s.trustAsk?.caption.hasPrefix("To start a background session. Claude Code can then run sessions there") == true)
+        let one = SessionInfo.parse(jsonOf(("id", "t2"), ("trustAsk", jsonOf(("folders", ["/opt/work"]))))).trustAsk
+        XCTAssertEqual(one?.title, "Trust this folder in Claude Code?")
+        XCTAssertTrue(one?.caption.hasPrefix("Claude Code can then") == true)
+        XCTAssertNil(SessionInfo.parse(jsonOf(("id", "t3"), ("trustAsk", jsonOf(("folders", [String]()))))).trustAsk)
+        XCTAssertNil(SessionInfo.parse(jsonOf(("id", "t4"))).trustAsk)
+        XCTAssertEqual(TrustAsk.tilde("/Users/me/projects/app"), "~/projects/app")
+        XCTAssertEqual(TrustAsk.tilde("/Users/me"), "~")
+        XCTAssertEqual(TrustAsk.tilde("/opt/work"), "/opt/work")
     }
 
     func testActiveAndWaitingIndex() {

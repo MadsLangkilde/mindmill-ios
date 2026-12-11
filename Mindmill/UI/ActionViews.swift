@@ -95,7 +95,7 @@ struct RunActionView: View {
                     Task {
                         running = true
                         defer { running = false }
-                        do { outcome = try await app.runAction(name, ActionForm.toParams(info.params, v)) } catch { app.done(error.userMessage, error: true) }
+                        do { outcome = try await app.runAction(name, ActionForm.toParams(info.params, v)) } catch { app.problem(error) }
                     }
                 } label: {
                     HStack { if running { ProgressView() }; Text(info.isRisky ? "Run (asks first)" : "Run") }

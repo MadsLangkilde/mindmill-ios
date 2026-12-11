@@ -21,7 +21,7 @@ final class LiveMeetingRecorder {
 
     func start(app: AppModel, title: String, locale: Locale) async {
         if app.voice.active || app.voice.starting {
-            app.done("End the voice conversation first: both need the microphone.", error: true)
+            app.problem("End the voice conversation first: both need the microphone.")
             return
         }
         guard state.start(title: title) else { return }

@@ -115,9 +115,9 @@ struct QuizView: View {
         Task {
             do {
                 let o = try await app.runAction("quiz.answer", jsonOf(("fact", q.fact), ("correct", knew)))
-                if o.status == .failed { app.done(o.speech.isEmpty ? "The answer wasn't saved." : o.speech, error: true) }
+                if o.status == .failed { app.problem(o.speech.isEmpty ? "The answer wasn't saved." : o.speech) }
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
         }
     }

@@ -77,7 +77,7 @@ struct WorkItemView: View {
     @State private var tick = 0
 
     var body: some View {
-        Loading(key: "\(id)#\(tick)") {
+        Loading(key: "\(id)", trigger: tick) {
             try await app.runAction("workitem.get", jsonOf(("id", id), ("scope", app.currentScope)))
         } content: { o, _ in
             let item = WorkItem.parse(o.data.obj("item") ?? o.data)

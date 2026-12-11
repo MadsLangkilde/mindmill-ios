@@ -160,7 +160,6 @@ struct OtherMindmillsView: View {
                         savedEmail = email.trimmingCharacters(in: .whitespaces).lowercased()
                         guests.store.personName = savedName
                         guests.store.personEmail = savedEmail
-                        app.done("Saved.")
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces) == savedName && email.trimmingCharacters(in: .whitespaces).lowercased() == savedEmail)
                 }
@@ -480,7 +479,6 @@ struct GuestFactoryView: View {
         Task {
             do {
                 try await c.run(action, params)
-                app.done("Done.")
             } catch {
                 problem = error.userMessage
             }
@@ -498,7 +496,7 @@ struct NetworkView: View {
     @State private var tick = 0
 
     var body: some View {
-        Loading(key: "\(tick)") {
+        Loading(trigger: tick) {
             NetworkInfo.parse(try await app.call("network.get"))
         } content: { n, reload in
             List {
@@ -570,7 +568,7 @@ struct NetworkView: View {
 
     private func act(_ method: String, _ params: JSONObject, _ reload: @escaping () async -> Void) {
         Task {
-            do { _ = try await app.call(method, params) } catch { app.done(error.userMessage, error: true) }
+            do { _ = try await app.call(method, params) } catch { app.problem(error) }
             await reload()
         }
     }
@@ -732,7 +730,6 @@ struct FactorySharingView: View {
         defer { saving = false }
         do {
             _ = try await app.call("factory.sharing.save", jsonOf(("id", id), ("sharing", s.json)))
-            app.done("Saved who may use it.")
             dismiss()
         } catch {
             problem = error.userMessage

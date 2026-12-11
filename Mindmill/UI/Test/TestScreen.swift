@@ -159,7 +159,7 @@ struct TestView: View {
         rechecking = true
         Task {
             do { _ = try await app.call("action.run", jsonOf(("name", "test.check"), ("params", jsonOf(("scope", scope)))), timeout: 5 * 60) } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             rechecking = false
             await reload()
@@ -195,14 +195,12 @@ struct TestView: View {
             do {
                 let o = try await app.runAction("test.stop", jsonOf(("target", t.id), ("scope", scope)))
                 if o.isMissingAction("test.stop") {
-                    app.done("Update Mindmill on \(mac) to stop a build from the phone.", error: true)
-                } else if o.status == .done {
-                    app.done(o.speech.isEmpty ? "Stopped building \(t.title)." : o.speech)
+                    app.problem("Update Mindmill on \(mac) to stop a build from the phone.")
                 } else if o.status == .failed {
-                    app.done(o.speech.isEmpty ? "Couldn't stop building \(t.title)." : o.speech, error: true)
+                    app.problem(o.speech.isEmpty ? "Couldn't stop building \(t.title)." : o.speech)
                 }
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             stopping.remove(t.id)
             await reload()

@@ -8,7 +8,7 @@ struct PullRequestsView: View {
     @State private var tick = 0
 
     var body: some View {
-        Loading(key: "\(tick)") {
+        Loading(trigger: tick) {
             let d = try await app.workData("prs.list")
             return (open: d.objects("prs").map(PullRequest.parse), closed: d.objects("closed").map(PullRequest.parse))
         } content: { prs, _ in
@@ -76,7 +76,7 @@ struct PullRequestView: View {
     @State private var busy = false
 
     var body: some View {
-        Loading(key: "\(id)#\(tick)") {
+        Loading(key: "\(id)", trigger: tick) {
             PullRequest.parse(try await app.workData("pr.get", jsonOf(("id", id))))
         } content: { pr, _ in
             List {

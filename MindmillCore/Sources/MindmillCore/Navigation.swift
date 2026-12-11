@@ -129,6 +129,56 @@ public struct NavState: Equatable, Sendable {
     public mutating func restart() {
         self = NavState(mode: mode)
     }
+
+    /// The screens back leads through, the one on top last: the mode switched from (once), the mode's start, then
+    /// the current place.
+    public var history: [Route] {
+        func of(_ m: Mode) -> [Route] {
+            let n = modes[m]!
+            let start = n.places[0]
+            let here = n.current == 0 ? [] : [n.places[n.current]]
+            return ([start] + here).flatMap { [$0.root] + $0.path }
+        }
+        return (switchedFrom.map(of) ?? []) + of(mode)
+    }
+
+    /// Whether live voice may keep talking: its session (`talking`) is still on the way back, or New Session is on top
+    /// while it is starting there. Without either, it talks nowhere the user can see.
+    public func keepsLive(talking: String?, startingNew: Bool) -> Bool {
+        let onNew: Bool = { if case .newSession = top { return true }; return false }()
+        if let talking {
+            return onNew || history.contains { if case .sessionChat(let id, _) = $0 { return id == talking }; return false }
+        }
+        return startingNew ? onNew : true
+    }
+}
+
+/// A screen that asks before the user leaves it. `ask` gets what leaving does, to run once the user has answered, and
+/// says whether it asks; false lets the user leave at once.
+public struct LeaveGuard: Identifiable {
+    public let id = UUID()
+    public let ask: (@escaping () -> Void) -> Bool
+
+    public init(ask: @escaping (@escaping () -> Void) -> Bool) { self.ask = ask }
+}
+
+/// Holds the guard of the screen on top, if it has one: back, the drawer and Plan | Build go through it.
+public final class LeaveGate {
+    public private(set) var held: LeaveGuard?
+
+    public init() {}
+
+    public func hold(_ g: LeaveGuard) { held = g }
+
+    public func release(_ g: LeaveGuard) { if held?.id == g.id { held = nil } }
+
+    /// Does `move` now, or once the guard's question is answered.
+    public func leave(_ move: @escaping () -> Void) {
+        guard let g = held, g.ask({ [weak self] in
+            self?.held = nil
+            move()
+        }) else { return move() }
+    }
 }
 
 public extension Route {

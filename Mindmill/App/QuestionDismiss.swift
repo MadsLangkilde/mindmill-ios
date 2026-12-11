@@ -50,6 +50,34 @@ struct ArchiveAskCard: View {
     }
 }
 
+/// A session asks to have folders trusted in Claude Code (`claude --bg` refuses the others): one tap answers.
+struct TrustAskCard: View {
+    let ask: TrustAsk
+    var enabled = true
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(ask.title).font(.subheadline.weight(.semibold))
+            ForEach(ask.folders, id: \.self) { f in
+                Text(TrustAsk.tilde(f)).font(.footnote.monospaced()).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(ask.caption).font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+            FlowLayout {
+                Button("Trust") { answer(true) }.buttonStyle(.borderedProminent)
+                Button("Not Now") { answer(false) }.buttonStyle(.bordered)
+            }
+            .disabled(!enabled)
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Brand.needsYou.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
 /// A question the user dismissed: kept in the conversation, small and greyed out, so it doesn't take focus.
 struct DismissedQuestion: View {
     let text: String

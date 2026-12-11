@@ -25,6 +25,9 @@ public struct ReplyChoices: Equatable, Sendable, Hashable {
 public enum ReplyPart: Equatable, Sendable {
     case text(String)
     case choices(ReplyChoices)
+    /// A ```capture block: pages Claude can't open, one URL per line, for the user to open on the phone and share
+    /// (`session.capture`).
+    case capture([String])
 }
 
 /// Claude asks the user with a fenced ```choices block, one option per line, the recommended one first and marked
@@ -59,6 +62,12 @@ public enum ReplyParts {
                 if !options.isEmpty {
                     flush()
                     parts.append(.choices(ReplyChoices(multi: kind == "choices" && words.contains("multi"), options: options, strategies: kind != "choices")))
+                }
+            } else if kind == "capture" {
+                let urls = body.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.lowercased().hasPrefix("http") }
+                if !urls.isEmpty {
+                    flush()
+                    parts.append(.capture(urls))
                 }
             } else if kind != "previews" && kind != "preview" {
                 text.append(contentsOf: lines[i..<min(end + 1, lines.count)])
@@ -109,6 +118,7 @@ public enum ReplyParts {
             switch part {
             case .text(let t): return t.trimmingCharacters(in: .whitespacesAndNewlines)
             case .choices(let c): return c.options.map { "• " + $0.label }.joined(separator: "\n")
+            case .capture(let urls): return urls.joined(separator: "\n")
             }
         }
         .joined(separator: "\n")

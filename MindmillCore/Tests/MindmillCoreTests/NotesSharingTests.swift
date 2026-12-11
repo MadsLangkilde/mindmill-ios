@@ -41,8 +41,6 @@ final class NotesSharingTests: XCTestCase {
         XCTAssertEqual(d.with("notes", shared: true).defaults.map(\.shared), [true, true])
         XCTAssertFalse(SharingDefaults.parse(parseJSONObject(#"{"defaults":[]}"#)!).canShare)
         XCTAssertEqual(SharingDefaults.visibility(true), "shared")
-        XCTAssertEqual(SharingDefaults.doneText(title: "Facts", shared: true, changed: 3), "New facts are shared from now on. 3 already there changed too.")
-        XCTAssertEqual(SharingDefaults.doneText(title: "Notes", shared: false, changed: 0), "New notes are private from now on.")
     }
 
     func testSuggestionsOnAnEntry() {
@@ -52,8 +50,6 @@ final class NotesSharingTests: XCTestCase {
         XCTAssertEqual(doc.sharing?.shared, false)
         XCTAssertTrue(doc.isNote)
         XCTAssertFalse(doc.infoChips.contains { $0.hasPrefix("status") })
-        XCTAssertEqual(Suggestion.doneText([doc.suggestions[0]], added: true), "Added “A fact”.")
-        XCTAssertEqual(Suggestion.doneText(doc.suggestions + doc.suggestions, added: false), "Dismissed 2 suggestions.")
     }
 
     func testEntryIds() {

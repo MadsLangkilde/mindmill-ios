@@ -21,7 +21,7 @@ struct FollowupsView: View {
     }
 
     var body: some View {
-        Loading(key: "\(current.rawValue)#\(app.currentScope ?? "")#\(tick)") {
+        Loading(key: "\(current.rawValue)#\(app.currentScope ?? "")", trigger: tick) {
             try await app.runAction("followups.list", jsonOf(("filter", current.rawValue), ("scope", app.currentScope)))
         } content: { outcome, reload in
             let entries = EntrySummary.list(outcome.data)
@@ -265,11 +265,10 @@ struct FollowupDetailsSheet: View {
             defer { busy = false }
             do {
                 _ = try await app.call("entry.save", p)
-                app.done("Saved.")
                 saved()
                 dismiss()
             } catch {
-                app.done("Not saved: \(error.userMessage)", error: true)
+                app.problem("Not saved: \(error.userMessage)")
             }
         }
     }

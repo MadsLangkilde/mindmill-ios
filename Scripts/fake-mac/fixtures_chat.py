@@ -41,7 +41,7 @@ SESSIONS = [
     {"id": "b9", "title": "#4250 Speed up the product grid", "space": "build", "role": "solo", "scope": "acme-web", "state": "waiting",
      "busy": False, "updated": NOW - 2400, "count": 2, "needsYou": True, "limitStopped": True, "resumesAt": NOW + 5400},
     {"id": "b10", "title": "How does the cart sync work?", "space": "build", "role": "solo", "scope": "acme-web", "state": "idle",
-     "busy": False, "updated": NOW - 3000, "count": 2, "ask": True, "kindTitle": "Questions"},
+     "busy": False, "updated": NOW - 3000, "count": 4, "ask": True, "kindTitle": "Questions"},
     {"id": "b14", "title": "#4262 Empty cart illustration", "space": "build", "role": "solo", "scope": "acme-web", "state": "waiting",
      "busy": False, "updated": NOW - 240, "count": 6, "needsYou": True, "asksArchive": True},
     {"id": "o1", "title": "Overview", "space": "build", "role": "overseer", "scope": "acme", "state": "waiting", "busy": False,
@@ -118,6 +118,9 @@ CHATS = {
         {"role": "user", "text": "How does the cart sync work?", "at": _at(3100)},
         {"role": "assistant", "text": "The cart is kept on the server and synced on every change through `CartStore.sync()`; "
                                       "conflicts keep the newest change.", "at": _at(3050)},
+        {"role": "user", "text": "What does the wiki say about offline carts?", "at": _at(3020)},
+        {"role": "assistant", "text": "The wiki needs a sign-in I don't have. Open it on the phone and share it with me:\n\n"
+                                      "```capture\nhttps://example.com/wiki/offline-carts\n```", "at": _at(3000)},
     ],
     "b14": [
         {"role": "user", "text": "Add the empty cart illustration from the design kit.", "at": _at(1800)},
@@ -194,7 +197,7 @@ def answer(method, p):
     s = _session(sid) if sid else None
     if method == "sessions.list":
         return {"sessions": [x for x in F.SESSIONS if p.get("archived") or not x.get("archived")]}, []
-    if method in ("session.get", "session.send") and s is None and sid not in F.CHATS:
+    if method in ("session.get", "session.send", "session.capture") and s is None and sid not in F.CHATS:
         return None
     if method == "session.get":
         items = F.CHATS.get(sid, [])
@@ -209,7 +212,7 @@ def answer(method, p):
         if F.USAGE.get("limited"):
             raise F.Failure("limited", "The 5-hour limit is reached until 16:30. Send it then.")
         chat = F.CHATS.setdefault(sid, [])
-        chat.append({"role": "user", "text": p["text"], "spoken": bool(p.get("spoken")), "at": _at(0)})
+        chat.append({"role": "user", "text": p.get("display") or p["text"], "spoken": bool(p.get("spoken")), "at": _at(0)})
         if s and s.get("busy"):
             s["queued"] = s.get("queued", 0) + 1
             return {"sent": True}, [(0.2, "session.changed", lambda: _changed(sid))]
@@ -219,6 +222,10 @@ def answer(method, p):
         _working(sid)
         reply = REPLIES[len(chat) % len(REPLIES)]
         return {"sent": True}, [(0.2, "session.changed", lambda: _changed(sid)), (1.5, "session.changed", _reply(sid, reply))]
+    if method == "session.capture":
+        words = len(p.get("text", "").split())
+        F.CHATS.setdefault(sid, []).append({"role": "status", "text": f"🌐 Shared “{p.get('title') or p.get('url')}” ({words} words)", "at": _at(0)})
+        return {"shared": True, "words": words}, [(0.2, "session.changed", lambda: _changed(sid))]
     if method == "session.new":
         if F.USAGE.get("limited") and p.get("message"):
             raise F.Failure("limited", "The 5-hour limit is reached until 16:30. Send it then.")

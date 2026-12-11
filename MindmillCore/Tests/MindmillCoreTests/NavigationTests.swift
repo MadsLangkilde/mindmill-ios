@@ -109,4 +109,72 @@ final class NewSessionFromTests: XCTestCase {
     func testElsewhereInTheMode() {
         XCTAssertEqual(Route.backlog.newSessionFrom(mode: .build, ask: false), .newSession(space: "build", ask: false))
     }
+
+    func testHistoryIsTheWayBack() {
+        var n = NavState(mode: .plan)
+        n.go(.sessionChat(id: "a", title: "A"))
+        n.select(.backlog)
+        n.go(.workItem(id: 4))
+        XCTAssertEqual(n.history, [.home, .sessionChat(id: "a", title: "A"), .backlog, .workItem(id: 4)])
+        n.switchMode(.build)
+        XCTAssertEqual(n.history, [.home, .sessionChat(id: "a", title: "A"), .backlog, .workItem(id: 4), .myWork])
+        n.go(.test)
+        XCTAssertEqual(n.history.suffix(2), [.myWork, .test])
+        XCTAssertEqual(n.history.count, 2)
+    }
+
+    func testLiveVoiceKeepsTalkingWhileItsSessionIsOnTheWayBack() {
+        var n = NavState(mode: .plan)
+        n.go(.sessionChat(id: "a", title: "A"))
+        XCTAssertTrue(n.keepsLive(talking: "a", startingNew: false))
+        n.go(.entry(id: "e"))
+        XCTAssertTrue(n.keepsLive(talking: "a", startingNew: false))
+        n.back()
+        n.back()
+        XCTAssertFalse(n.keepsLive(talking: "a", startingNew: false))
+        XCTAssertTrue(n.keepsLive(talking: nil, startingNew: false))
+    }
+
+    func testANewLiveChatKeepsTalkingOnlyOnNewSession() {
+        var n = NavState(mode: .plan)
+        n.go(.newSession(space: "plan"))
+        XCTAssertTrue(n.keepsLive(talking: nil, startingNew: true))
+        XCTAssertTrue(n.keepsLive(talking: "b", startingNew: false))
+        n.replace(.sessionChat(id: "b", title: "B"))
+        XCTAssertTrue(n.keepsLive(talking: "b", startingNew: false))
+        n.back()
+        XCTAssertFalse(n.keepsLive(talking: "b", startingNew: false))
+        n.go(.newSession(space: "plan"))
+        n.back()
+        XCTAssertFalse(n.keepsLive(talking: nil, startingNew: true))
+    }
+
+    func testAGuardedScreenIsLeftOnlyOnceAnswered() {
+        var n = NavState(mode: .plan)
+        n.go(.sessionChat(id: "s1", title: "Question"))
+        let gate = LeaveGate()
+        var pending: (() -> Void)?
+        let g = LeaveGuard { leave in pending = leave; return true }
+        gate.hold(g)
+        gate.leave { n.back() }
+        XCTAssertEqual(n.top, .sessionChat(id: "s1", title: "Question"))
+        pending?()
+        XCTAssertEqual(n.top, .home)
+        XCTAssertNil(gate.held)
+    }
+
+    func testAGuardThatDoesNotAskLetsTheUserLeave() {
+        var n = NavState(mode: .plan)
+        n.go(.sessionChat(id: "s1", title: "Question"))
+        let gate = LeaveGate()
+        let g = LeaveGuard { _ in false }
+        gate.hold(g)
+        gate.leave { n.select(.backlog) }
+        XCTAssertEqual(n.top, .backlog)
+        XCTAssertNotNil(gate.held)
+        gate.release(LeaveGuard { _ in true })
+        XCTAssertNotNil(gate.held)
+        gate.release(g)
+        XCTAssertNil(gate.held)
+    }
 }

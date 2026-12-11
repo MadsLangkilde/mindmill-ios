@@ -341,8 +341,6 @@ private struct FactoryEditorForm: View {
         defer { saving = false }
         do {
             let r = try await app.call("factory.config.save", draft.forSave())
-            let name = draft.name.trimmingCharacters(in: .whitespaces)
-            app.done(draft.id == nil ? "Created \(name)." : "Saved \(name).")
             if draft.id == nil, let newId = r.text("id") { draft.id = newId }
             app.bumpRefresh()
             dismiss()

@@ -31,12 +31,12 @@ final class LiveVoice {
         app.voice.onSessionFallback = { [weak self] id, why in
             guard let self else { return }
             self.chat.startInSession(id)
-            self.app.done(why, error: true)
+            self.app.problem(why)
         }
         app.voice.onNewSessionFallback = { [weak self] spec, why in
             guard let self else { return }
             self.chat.startNew(spec, scope: self.newScope, started: self.handOver(self.started))
-            self.app.done(why, error: true)
+            self.app.problem(why)
         }
         app.voice.onSessionStarted = { [weak self] id in
             self?.started?(id)
@@ -82,13 +82,13 @@ final class LiveVoice {
     /// otherwise, or when that doesn't start, with the phone's own speech. `started` gets a new session's id.
     func start(_ target: LiveChatTarget, started: @escaping (String) -> Void = { _ in }) {
         if let r = refusal {
-            app.done(r, error: true)
+            app.problem(r)
             return
         }
         end()
         Task {
             guard await SpeechListener.authorize() else {
-                app.done("Mindmill needs the microphone and speech recognition to talk live. Allow them in Settings.", error: true)
+                app.problem("Mindmill needs the microphone and speech recognition to talk live. Allow them in Settings.")
                 return
             }
             let c = (try? await fetchConfig()) ?? config
@@ -103,7 +103,7 @@ final class LiveVoice {
                 }
                 if app.voice.active { return }
                 self.started = nil
-                if let n = app.voice.notice { app.done("The voice API didn't start, so the phone's own voice is used: \(n)", error: true) }
+                if let n = app.voice.notice { app.problem("The voice API didn't start, so the phone's own voice is used: \(n)") }
                 app.voice.dismissNotice()
             }
             switch target {

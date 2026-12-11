@@ -45,10 +45,10 @@ struct FactsToApproveView: View {
         decided.insert(f.id)
         Task {
             do {
-                app.done(try await PendingFacts.decide(f, approve: approve) { m, p in try await app.call(m, p) })
+                _ = try await PendingFacts.decide(f, approve: approve) { m, p in try await app.call(m, p) }
             } catch {
                 decided.remove(f.id)
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             app.bumpRefresh()
         }

@@ -75,13 +75,12 @@ struct SharingDefaultsView: View {
         busy = row.section
         Task {
             do {
-                let r = try await app.call("sharing.setDefault", jsonOf(("scope", scopeId), ("section", row.section),
+                _ = try await app.call("sharing.setDefault", jsonOf(("scope", scopeId), ("section", row.section),
                                                                        ("visibility", SharingDefaults.visibility(shared)),
                                                                        ("applyExisting", applyExisting)))
                 changed[row.section] = shared
-                app.done(SharingDefaults.doneText(title: row.title, shared: shared, changed: r.int("changed") ?? 0))
             } catch {
-                app.done(error.userMessage, error: true)
+                app.problem(error)
             }
             busy = nil
         }

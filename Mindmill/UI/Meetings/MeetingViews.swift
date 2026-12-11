@@ -135,7 +135,7 @@ struct MeetingDetailView: View {
     @State private var tick = 0
 
     var body: some View {
-        Loading(key: "\(id)#\(tick)") {
+        Loading(key: "\(id)", trigger: tick) {
             do {
                 return MeetingDetail.meeting(try await app.call("meeting.get", jsonOf(("meeting", id))))
             } catch let e where MeetingDetail.fallsBackToEntry(e) {

@@ -1,13 +1,5 @@
 import Foundation
 
-extension Suggestion {
-    /// What the bar says after a decision: “Title” for one, "3 suggestions" for several.
-    public static func doneText(_ list: [Suggestion], added: Bool) -> String {
-        let what = list.count == 1 ? "“\(list[0].title)”" : "\(list.count) suggestions"
-        return added ? "Added \(what)." : "Dismissed \(what)."
-    }
-}
-
 /// Whether an entry is private (only in the knowledge base on the Mac) or shared (a copy in the project's
 /// repository), as `entry.get` and `entry.share` say it. `title` says it in words.
 public struct EntrySharing: Equatable, Sendable, Hashable {
@@ -84,11 +76,6 @@ public struct SharingDefaults: Equatable, Sendable {
     }
 
     public static func visibility(_ shared: Bool) -> String { shared ? "shared" : "private" }
-
-    /// What the bar says after `sharing.setDefault`.
-    public static func doneText(title: String, shared: Bool, changed: Int) -> String {
-        "New \(title.lowercased()) are \(shared ? "shared" : "private") from now on." + (changed > 0 ? " \(changed) already there changed too." : "")
-    }
 }
 
 /// What an entry id (`scope/section/2026-11-20-name`) says about the entry.

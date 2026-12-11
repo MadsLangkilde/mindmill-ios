@@ -15,9 +15,9 @@ enum LinkOpener {
     /// Opens `url` outside the app, in whatever the phone opens links with; says so when nothing can.
     @MainActor
     static func openOutside(_ url: String, _ app: AppModel) {
-        guard let u = URL(string: url) else { return app.done("That link can't be opened.", error: true) }
+        guard let u = URL(string: url) else { return app.problem("That link can't be opened.") }
         UIApplication.shared.open(u) { ok in
-            if !ok { Task { @MainActor in app.done("No app on the phone opens this link.", error: true) } }
+            if !ok { Task { @MainActor in app.problem("No app on the phone opens this link.") } }
         }
     }
 
@@ -67,7 +67,6 @@ struct OpenWhereSheet: View {
     private func pick(_ place: OpenLinks) {
         if always {
             app.updateSettings { $0.linkOpening = place.rawValue }
-            app.done("Links open \(place == .app ? "in the app" : "in Safari") from now on. Change it under Connection.")
         }
         dismiss()
         if place == .browser { LinkOpener.openOutside(link.url, app) } else { navigate(link.inApp) }
