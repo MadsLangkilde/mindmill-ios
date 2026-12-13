@@ -91,6 +91,8 @@ public enum Route: Hashable, Sendable {
     case diagram(title: String, source: String)
     /// The Mac's voice providers and keys, and the phone's own voice options.
     case voiceSettings
+    /// New tasks without a session, in `scope` (nil: the phone's project), queued in `factory` when given.
+    case newTask(scope: String? = nil, factory: String? = nil)
 }
 
 /// One row of a mode's sidebar on the Mac. `count` is how many there are (shown quietly); `needsYou` how many wait

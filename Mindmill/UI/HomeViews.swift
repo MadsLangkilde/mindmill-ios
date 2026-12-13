@@ -51,6 +51,7 @@ struct HomeView: View {
                         quick("Meeting on the Mac", "person.2") { navigate(.macMeeting) }
                         quick(LiveMeetingRecorder.shared.state.isLive ? "Back to the phone meeting" : "Record on this phone", "waveform") { navigate(.liveMeeting) }
                         quick("New session", "plus") { navigate(.newSession(space: "plan", ask: false)) }
+                        if app.quickWork { quick("New task", "checklist") { navigate(.newTask()) } }
                         quick("All actions", "bolt") { navigate(.allActions(area: nil)) }
                     }
                 }
@@ -67,7 +68,7 @@ struct HomeView: View {
         }
         .navigationTitle("Mindmill")
         .navigationBarTitleDisplayMode(.inline)
-        .task { for await (name, _) in app.events.stream() where name == "session.changed" { tick += 1 } }
+        .reload(on: ["session.changed"], tick: $tick)
     }
 
     private func stats(_ d: Data) -> [Stat] {
@@ -133,6 +134,7 @@ struct BuildHomeView: View {
                 Section {
                     QuickActions {
                         Button { navigate(.newSession(space: "build", ask: false)) } label: { Label("New session", systemImage: "plus") }
+                        if app.quickWork { Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") } }
                         Button { navigate(.factories) } label: { Label("Factories", systemImage: "gearshape.2") }
                         Button { navigate(.test) } label: { Label("Test", systemImage: "testtube.2") }
                         Button { navigate(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
@@ -164,7 +166,7 @@ struct BuildHomeView: View {
         }
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.inline)
-        .task { for await (name, _) in app.events.stream() where name == "session.changed" { tick += 1 } }
+        .reload(on: ["session.changed"], tick: $tick)
     }
 }
 

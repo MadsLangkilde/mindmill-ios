@@ -75,6 +75,37 @@ public final class Reloads {
     }
 }
 
+/// Turns a burst of asks (the Mac's events while a session talks) into one run: at once when it hasn't run for
+/// `every` seconds, else as soon as that is over. Asks before then join the run waiting.
+@MainActor
+public final class Coalesce {
+    public let every: TimeInterval
+    private var last = Date.distantPast
+    private var waiting: Task<Void, Never>?
+
+    public init(every: TimeInterval) { self.every = every }
+
+    public var isWaiting: Bool { waiting != nil }
+
+    public func ask(_ work: @escaping @MainActor () async -> Void) {
+        guard waiting == nil else { return }
+        let delay = max(0, every - Date().timeIntervalSince(last))
+        waiting = Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard let self, !Task.isCancelled else { return }
+            self.waiting = nil
+            self.last = Date()
+            await work()
+        }
+    }
+
+    /// Drops the run waiting (its screen went away).
+    public func cancel() {
+        waiting?.cancel()
+        waiting = nil
+    }
+}
+
 /// Whether a conversation counts as scrolled to its end, by the distance left below what shows. Leaving the end
 /// takes a real scroll up; coming back takes reaching it, so small changes near it (a reply growing, a bar coming or
 /// going) never flip it back and forth.

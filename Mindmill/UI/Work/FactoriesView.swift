@@ -70,7 +70,7 @@ struct FactoriesView: View {
             }
         }
         .navigationTitle("Software Factories")
-        .task { for await (name, _) in app.events.stream() where name == "factory.changed" { tick += 1 } }
+        .reload(on: ["factory.changed"], tick: $tick)
         .sheet(item: $settingsFor) { f in FactorySettingsSheet(factory: f) { tick += 1 } }
         .confirmationDialog("Delete \(deleting?.name ?? "the factory")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { f in

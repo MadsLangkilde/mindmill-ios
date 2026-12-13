@@ -27,7 +27,7 @@ struct DrawerContent: View {
                 .padding(.leading, 12)
                 .padding(.vertical, 6)
                 ModeSwitch(mode: mode, badges: Dictionary(uniqueKeysWithValues: Mode.allCases.map {
-                    ($0, DrawerModel.modeBadge(app.structure.sections($0), mode: $0, inbox: inbox))
+                    ($0, DrawerModel.modeBadge(app.structure.sections($0), mode: $0, inbox: knownInbox))
                 })) { navigator.switchMode($0) }
                 .padding(.bottom, 6)
                 places
@@ -66,13 +66,7 @@ struct DrawerContent: View {
             .padding(.vertical, 12)
         }
         .task(id: "\(app.currentScope ?? "")#\(mode.rawValue)#\(tick)#\(app.refresh)#\(visible)") { await load() }
-        .task {
-            for await (name, _) in app.events.stream() where name == "session.changed" || name == "index.changed" {
-                guard visible else { continue }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                tick += 1
-            }
-        }
+        .reload(on: ["session.changed", "index.changed"], tick: $tick, every: 1)
         .task(id: app.connection.lastHello?.name) { await MeetingNotesAvailability.shared.probe(app) }
     }
 
@@ -96,7 +90,7 @@ struct DrawerContent: View {
                     .accessibilityAddTraits(.isHeader)
             }
             let route = s.id == "more" ? Route.more : s.route(mode: mode, kbSections: kb)
-            let badge = DrawerModel.badge(s, mode: mode, inbox: inbox)
+            let badge = DrawerModel.badge(s, mode: mode, inbox: knownInbox)
             DrawerRow(title: s.title, symbol: s.id == "more" ? "ellipsis" : sectionSymbol(s), badge: badge,
                       selected: navigator.state.place.root == route && !navigator.state.canGoUp) {
                 navigator.select(route)
@@ -105,7 +99,14 @@ struct DrawerContent: View {
         }
     }
 
+    private var sessionsKey: String { "drawer.sessions|\(app.currentScope ?? "")" }
+    private var inboxKey: String { "drawer.inbox|\(app.currentScope ?? "")" }
+    /// What the drawer loaded last: it opens with that at once and loads again behind it.
+    private var knownSessions: [SessionInfo]? { sessions ?? app.lastLoaded[sessionsKey] as? [SessionInfo] }
+    private var knownInbox: Int? { inbox ?? app.lastLoaded[inboxKey] as? Int }
+
     @ViewBuilder private var sessionRows: some View {
+        let sessions = knownSessions
         let shown = DrawerModel.sessions(sessions ?? [], mode: mode)
         if sessions == nil, let loadError {
             Text(loadError).font(.footnote).foregroundStyle(Brand.needsYou).padding(.horizontal, 16).padding(.top, 4)
@@ -143,7 +144,9 @@ struct DrawerContent: View {
     private func load() async {
         do {
             let r = try await app.call("sessions.list", jsonOf(("scope", app.currentScope)))
-            sessions = r.objects("sessions").map(SessionInfo.parse)
+            let list = r.objects("sessions").map(SessionInfo.parse)
+            app.lastLoaded[sessionsKey] = list
+            sessions = list
             loadError = nil
         } catch is CancellationError {
         } catch {
@@ -152,9 +155,11 @@ struct DrawerContent: View {
         if hasInbox, mode == .plan || inbox == nil {
             if let r = try? await app.call("entries.list", jsonOf(("scope", app.currentScope), ("section", "inbox"), ("limit", 200))) {
                 inbox = r.objects("entries").count
+                app.lastLoaded[inboxKey] = inbox
             }
         } else if !hasInbox {
             inbox = nil
+            app.lastLoaded[inboxKey] = nil
         }
     }
 }

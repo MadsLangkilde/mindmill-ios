@@ -42,6 +42,8 @@ public struct FactoryBoard: Equatable, Sendable {
         public var questions: Int
         public var unassigned: Bool
         public var continues: Bool
+        /// The user queued it: it comes first in Up next.
+        public var queued: Bool = false
         public var started: Double?
         public var waits: Waits?
         public var landing: Landing?
@@ -123,7 +125,8 @@ public struct FactoryBoard: Equatable, Sendable {
             strategy: blankToNil(o.string("strategy")), now: blankToNil(o.string("now")), outcome: o.string("outcome"),
             busy: o.bool("busy") == true, active: o.bool("active") ?? true, session: o.text("session"),
             sessionTitle: o.string("sessionTitle"), helpers: o.int("helpers") ?? 0, questions: o.int("questions") ?? 0,
-            unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, started: o.double("started"),
+            unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, queued: o.bool("queued") == true,
+            started: o.double("started"),
             waits: o.obj("waits").map { w in
                 Waits(kind: w.string("kind") ?? "session", text: w.string("text") ?? "", options: w.strings("options"), question: w.text("question"))
             },

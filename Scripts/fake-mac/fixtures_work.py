@@ -111,6 +111,11 @@ def _card(wid, title, lane, kind="task", **extra):
             "url": f"https://example.com/acme/items/{wid}", **extra}
 
 
+QUEUED = {("f1", 4233)}
+CREATED = []
+NEXT_ITEM = [4300]
+
+
 def _board(f):
     """`factory.board` for one factory: invented lanes for f1, empty ones for the others."""
     busy = f["status"] == "running"
@@ -118,6 +123,10 @@ def _board(f):
         up = [_card(4230, "Saved cards in the wallet screen", "upNext", "next", unassigned=True, strategy="TDD"),
               _card(4231, "Order history paging is slow on long histories", "upNext", "next", bug=True),
               _card(4233, "Haptics when an item is added to the cart", "upNext", "next", strategy="Pair")]
+        up += [_card(c["id"], c["title"], "upNext", "next", bug=c["bug"]) for c in CREATED if c["factory"] == f["id"]]
+        for c in up:
+            c["queued"] = (f["id"], c["workItem"]) in QUEUED
+        up = [c for c in up if c["queued"]] + [c for c in up if not c["queued"]]
         working = [_card(4198, "Cart badge shows the wrong count after removing an item", "working", bug=True, busy=busy, active=True,
                          session="b3", sessionTitle="#4198 Cart badge", now="Running the tests (CartTests)", started=1764400000,
                          landing=_landing("local", "Only on this Mac", "The work is on feature/4198-cart-badge on this Mac; nothing is pushed yet.",
@@ -183,6 +192,34 @@ def _changed(f):
 
 
 def answer(method, p):
+    if method == "work.create":
+        titles = p.get("titles") or [l.strip() for l in (p.get("text") or p.get("title") or "").splitlines() if l.strip()]
+        if not titles:
+            raise Failure("bad_params", "Write at least one task.")
+        created, failed = [], []
+        for t in titles:
+            if "fail" in t.lower():
+                failed.append({"title": t, "error": "The tracker said no (a pretend failure)."})
+                continue
+            NEXT_ITEM[0] += 1
+            created.append({"id": NEXT_ITEM[0], "title": t})
+        f = _factory(p["factory"]) if p.get("factory") else None
+        started = False
+        if f:
+            for c in created:
+                CREATED.append({"id": c["id"], "title": c["title"], "factory": f["id"], "bug": p.get("kind") == "bug"})
+                QUEUED.add((f["id"], c["id"]))
+            if p.get("start") and f["status"] != "running":
+                f["status"] = "running"
+                started = True
+        kind = "bug" if p.get("kind") == "bug" else "task"
+        text = f"Created {len(created)} {kind}{'' if len(created) == 1 else 's'}"
+        text += f" ({', '.join('#' + str(c['id']) for c in created)})" if created else ""
+        text += f", queued first in {f['name']}" if f and created else ""
+        text += f", which is starting" if started else ""
+        text += "." + (f" Couldn't create {', '.join(x['title'] for x in failed)}." if failed else "")
+        events = [(0.3, "factory.changed", {"id": f["id"], "status": f["status"]})] if f else []
+        return {"created": created, "failed": failed, "queuedIn": f["name"] if f and created else None, "started": started, "text": text}, events
     if method == "factory.config.get":
         fid = p.get("id")
         if fid:
@@ -267,6 +304,16 @@ def run_action(name, p):
         if p.get("all"):
             return {"status": "done", "speech": "Moved every item back to Up next.", "data": {}}
         return {"status": "done", "speech": f"Moved #{', #'.join(p.get('work_items') or [])} back to Up next.", "data": {}}
+    if name == "factory.queue":
+        f = _factory(p.get("factory"))
+        items = [int(x) for x in p.get("work_items") or []]
+        if p.get("remove"):
+            for i in items:
+                QUEUED.discard((f["id"], i))
+            return {"status": "done", "speech": f"Took #{', #'.join(map(str, items))} out of {f['name']}'s queue.", "data": {}}
+        for i in items:
+            QUEUED.add((f["id"], i))
+        return {"status": "done", "speech": f"{f['name']} takes #{', #'.join(map(str, items))} first.", "data": {}}
     if name == "factory.item.skip":
         return {"status": "done", "speech": f"It skips {p.get('work_item')} this run.", "data": {}}
     if name == "prs.list":

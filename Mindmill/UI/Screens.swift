@@ -65,6 +65,7 @@ struct ScreenView: View {
         case .factorySharing(let id, let name): FactorySharingView(id: id, name: name)
         case .diagram(let title, let source): DiagramView(title: title, source: source)
         case .voiceSettings: VoiceSettingsView()
+        case .newTask(let scope, let factory): NewTaskView(presetScope: scope, presetFactory: factory)
         }
     }
 }

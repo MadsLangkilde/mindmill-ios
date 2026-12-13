@@ -243,11 +243,12 @@ struct ChatPane<Header: View>: View {
                 if let s = session, s.background != nil, let id = chat.id {
                     BackgroundSessionCard(session: id, state: s.state.isEmpty ? log.state : s.state,
                                           prompt: s.background?.prompt) { await chat.fetch(app) }
-                } else {
-                    if let id = chat.id { LiveChatPanel(target: .session(id)) }
-                    Composer(placeholder: placeholder, enabled: chat.id != nil, live: chat.id.map { .session($0) },
-                             slash: SlashSource(session: chat.id, scope: nil), draft: $draft, pastes: $pastes) { send(typed: $0, pastes: $1) }
+                } else if let id = chat.id {
+                    LiveChatPanel(target: .session(id))
                 }
+                Composer(placeholder: placeholder, enabled: chat.id != nil,
+                         live: session?.background == nil ? chat.id.map { .session($0) } : nil,
+                         slash: SlashSource(session: chat.id, scope: nil), draft: $draft, pastes: $pastes) { send(typed: $0, pastes: $1) }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

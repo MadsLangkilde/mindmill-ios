@@ -62,7 +62,7 @@ struct SessionsView: View {
         } message: { s in
             Text(s.isLink ? "It comes out of the archive. \(RestoreOutcome.linkHome(s))" : "It comes out of the archive and opens.")
         }
-        .task { for await (name, _) in app.events.stream() where name == "session.changed" || name == "factory.changed" { tick += 1 } }
+        .reload(on: ["session.changed", "factory.changed"], tick: $tick)
     }
 
     @ViewBuilder
@@ -76,8 +76,14 @@ struct SessionsView: View {
         List {
             if sessionFilter == nil {
                 Section {
-                    Button { navigate(.newSession(space: space, ask: false)) } label: { Label("New session", systemImage: "plus") }
-                        .buttonStyle(.borderedProminent)
+                    FlowLayout(spacing: 8) {
+                        Button { navigate(.newSession(space: space, ask: false)) } label: { Label("New session", systemImage: "plus") }
+                            .buttonStyle(.borderedProminent)
+                        if build && app.quickWork {
+                            Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") }
+                                .buttonStyle(.bordered)
+                        }
+                    }
                     if inSpace.count > 8 {
                         HStack {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)

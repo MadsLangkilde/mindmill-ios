@@ -215,6 +215,33 @@ struct Loading<T, Content: View>: View {
     }
 }
 
+extension View {
+    /// Counts up `tick` when one of the Mac's events `names` comes: a burst of them (a session talking) is one count,
+    /// at most every `every` seconds, so the screen loads again once instead of over and over.
+    func reload(on names: Set<String>, tick: Binding<Int>, every: TimeInterval = 2) -> some View {
+        modifier(ReloadOnEvents(names: names, tick: tick, every: every))
+    }
+}
+
+private struct ReloadOnEvents: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let names: Set<String>
+    @Binding var tick: Int
+    let every: TimeInterval
+    @State private var batch: Coalesce?
+
+    func body(content: Content) -> some View {
+        content.task {
+            let b = batch ?? Coalesce(every: every)
+            batch = b
+            defer { b.cancel() }
+            for await (name, _) in app.events.stream() where names.contains(name) {
+                b.ask { tick += 1 }
+            }
+        }
+    }
+}
+
 /// Messages for the user, in the layout under the top bar: never floating over the content.
 struct NoticeBar: View {
     @Environment(AppModel.self) private var app

@@ -39,6 +39,33 @@ final class LoadsTests: XCTestCase {
         XCTAssertEqual(runs.last, "later")
     }
 
+    func testABurstOfAsksIsOneRunAndTheNextWaitsItsTurn() async throws {
+        let c = Coalesce(every: 0.2)
+        var runs = 0
+        for _ in 0..<5 { c.ask { runs += 1 } }
+        XCTAssertTrue(c.isWaiting)
+        while c.isWaiting { await Task.yield() }
+        XCTAssertEqual(runs, 1)
+        let start = Date()
+        c.ask { runs += 1 }
+        c.ask { runs += 1 }
+        while c.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(runs, 2)
+        XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.1)
+    }
+
+    func testACancelledRunNeverHappens() async throws {
+        let c = Coalesce(every: 10)
+        var runs = 0
+        c.ask { runs += 1 }
+        while c.isWaiting { await Task.yield() }
+        c.ask { runs += 1 }
+        c.cancel()
+        XCTAssertFalse(c.isWaiting)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(runs, 1)
+    }
+
     func testCancellationIsNotAProblem() {
         XCTAssertTrue(CancellationError().isCancellation)
         XCTAssertTrue(URLError(.cancelled).isCancellation)

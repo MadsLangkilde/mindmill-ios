@@ -314,9 +314,9 @@ struct PermissionCard: View {
     }
 }
 
-/// In place of the message box for a Claude Code background session a project's skill started: its lead talks to it,
-/// and the user answers it in Terminal on the Mac, or here when the Mac says what it waits for (`background.prompt`,
-/// answered with `session.backgroundAnswer`). Stop stops it (`session.stop`).
+/// Above the message box of a Claude Code background session a project's skill started: its lead talks to it, and
+/// what the user writes goes to it too (the Mac types it in). While blocked it shows what it waits for
+/// (`background.prompt`, answered with `session.backgroundAnswer`), or that it waits for a reply. Stop stops it.
 struct BackgroundSessionCard: View {
     @Environment(AppModel.self) private var app
     let session: String
@@ -330,7 +330,7 @@ struct BackgroundSessionCard: View {
         let blocked = state == "blocked"
         VStack(alignment: .leading, spacing: 8) {
             if blocked, let prompt {
-                Label("It waits for your answer in Claude Code", systemImage: "terminal")
+                Label(prompt.permission ? "It asks for your permission" : "It asks you", systemImage: "hand.raised.fill")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Brand.needsYou)
                     .fixedSize(horizontal: false, vertical: true)
@@ -339,7 +339,14 @@ struct BackgroundSessionCard: View {
                         Text(prompt.title).font(.subheadline.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                     }
                     if !prompt.detail.isEmpty {
-                        Text(prompt.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if prompt.permission {
+                            Text(prompt.detail).font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                                .padding(.top, 4)
+                        } else {
+                            Text(prompt.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .textSelection(.enabled)
@@ -354,8 +361,13 @@ struct BackgroundSessionCard: View {
                     .disabled(answering)
                 }
             } else {
-                Label(blocked ? "It waits for you in Claude Code, for a permission or an answer. Open it on the Mac in Terminal to answer."
-                              : "Claude Code runs this session in the background, and its lead talks to it. To write to it, open it on the Mac in Terminal.",
+                if blocked {
+                    Label("It finished and waits for a reply. Write it below.", systemImage: "arrowshape.turn.up.left.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Brand.needsYou)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Label("Claude Code runs this session in the background, and its lead talks to it. What you write below goes to it too.",
                       systemImage: "terminal")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)

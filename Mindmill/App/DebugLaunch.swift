@@ -57,6 +57,7 @@ enum DebugRoutes {
         case "network": return .network
         case "factorysharing": return .factorySharing(id: arg ?? "f1", name: "Factory")
         case "voicesettings": return .voiceSettings
+        case "newtask": return .newTask(factory: arg)
         case "chat": return .sessionChat(id: arg ?? "s1", title: "Session")
         case "actions": return .allActions(area: arg)
         case "run": return .runAction(name: arg ?? "reminder.create", defaults: [:])

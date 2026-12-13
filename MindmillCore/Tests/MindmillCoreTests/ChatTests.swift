@@ -177,6 +177,11 @@ final class ReplyPartsTests: XCTestCase {
         let bare = SessionInfo.parse(jsonOf(("id", "m2"), ("background", jsonOf(("id", "bg"), ("prompt", jsonOf(
             ("title", "Use the new MCP server?"), ("options", ["Use it", "Not now"])))))))
         XCTAssertEqual(bare.background?.prompt, BackgroundPrompt(title: "Use the new MCP server?", options: ["Use it", "Not now"]))
+        let perm = SessionInfo.parse(jsonOf(("id", "m5"), ("background", jsonOf(("id", "bg"), ("prompt", jsonOf(
+            ("title", "Allow it to run a command?"), ("detail", "rm -rf build"), ("options", ["Allow", "Don’t allow"]),
+            ("permission", true)))))))
+        XCTAssertEqual(perm.background?.prompt, BackgroundPrompt(title: "Allow it to run a command?", detail: "rm -rf build",
+                                                                 options: ["Allow", "Don’t allow"], permission: true))
         XCTAssertNil(SessionInfo.parse(jsonOf(("id", "m3"), ("background", jsonOf(("id", "bg"))))).background?.prompt)
         XCTAssertNil(SessionInfo.parse(jsonOf(("id", "m4"), ("background", jsonOf(("id", "bg"), ("prompt", jsonOf()))))).background?.prompt)
     }

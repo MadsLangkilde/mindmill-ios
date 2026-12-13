@@ -1,24 +1,40 @@
 import MindmillCore
 import SwiftUI
 
-/// `factory.board`, again when the factory or a session changes (at most every few seconds) and every minute.
+/// `factory.board` for one factory, kept by the app (`AppModel.board(_:)`) so every screen of that factory starts from
+/// what was loaded last, wherever it was opened from, and loads again behind it. Loads asked for while one runs wait
+/// for it and then run once.
 @MainActor
 @Observable
 final class FactoryBoardSource {
     let id: String
     private(set) var board: FactoryBoard?
     private(set) var failure: String?
-    private(set) var loading = false
+    /// Queue changes asked for that the board doesn't show yet (work item → queued).
+    private(set) var queueing: [Int: Bool] = [:]
+    @ObservationIgnored private let reloads = Reloads()
+    @ObservationIgnored private var refreshNext = false
+    @ObservationIgnored private let changes = Coalesce(every: 3)
 
     init(id: String) { self.id = id }
 
+    /// The board with the queue changes on their way.
+    var shown: FactoryBoard? { board.map { FactoryQueue.applying(queueing, to: $0) } }
+
     func load(_ app: AppModel, refresh: Bool = false) async {
-        loading = true
-        defer { loading = false }
+        if refresh { refreshNext = true }
+        await reloads.ask { [weak self] in await self?.fetch(app) }.value
+    }
+
+    private func fetch(_ app: AppModel) async {
+        let refresh = refreshNext
+        refreshNext = false
         do {
             let o = try await app.runAction("factory.board", jsonOf(("factory", id), ("refresh", refresh)))
             if o.ok {
-                board = FactoryBoard.parse(o.data)
+                let b = FactoryBoard.parse(o.data)
+                board = b
+                queueing = FactoryQueue.unsettled(queueing, board: b)
                 failure = nil
             } else {
                 failure = o.speech.isEmpty ? "The Mac couldn't show this factory's board." : o.speech
@@ -29,18 +45,16 @@ final class FactoryBoardSource {
         }
     }
 
-    /// Loads now, then on `factory.changed` and `session.changed` (once per few seconds) and every minute.
+    /// Loads now, then on `factory.changed` and `session.changed` (a burst of them is one load, at most every few
+    /// seconds) and every minute.
     func follow(_ app: AppModel) async {
+        defer { changes.cancel() }
         await load(app)
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
-                var last = Date.distantPast
                 for await (name, _) in app.events.stream() where name == "factory.changed" || name == "session.changed" {
-                    let wait = 3 - Date().timeIntervalSince(last)
-                    if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
                     if Task.isCancelled { return }
-                    last = Date()
-                    await self.load(app)
+                    self.changes.ask { [weak self] in await self?.load(app) }
                 }
             }
             group.addTask { @MainActor in
@@ -52,6 +66,14 @@ final class FactoryBoardSource {
             }
         }
     }
+
+    /// Queues `workItem` first, or takes it out of the queue: shown at once, said when it fails.
+    func queue(_ app: AppModel, workItem: Int, remove: Bool) async {
+        queueing[workItem] = !remove
+        let o = await app.runAndReport("factory.queue", FactoryQueue.params(factory: id, workItem: workItem, remove: remove))
+        if o?.ok != true { queueing[workItem] = nil }
+        await load(app)
+    }
 }
 
 /// One factory as the Mac shows it: what it does now, what's in main, and its board, as lanes or as one list.
@@ -60,27 +82,22 @@ struct FactoryBoardView: View {
     @Environment(\.navigate) private var navigate
     let id: String
     let name: String
-    @State private var source: FactoryBoardSource
     @State private var pending: String?
 
-    init(id: String, name: String) {
-        self.id = id
-        self.name = name
-        _source = State(initialValue: FactoryBoardSource(id: id))
-    }
+    private var source: FactoryBoardSource { app.board(id) }
 
     private var asList: Bool { app.settings.boardLayout == "list" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let b = source.board {
+                if let b = source.shown {
                     header(b)
                     MainCard(board: b)
                     HowItWorks(board: b)
                     layoutPicker
                     if asList {
-                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b)) }
+                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue) }
                     } else {
                         lanes(b)
                     }
@@ -106,12 +123,22 @@ struct FactoryBoardView: View {
         { c in navigate(.factoryItem(factory: b.id, workItem: c.workItem, title: c.title)) }
     }
 
+    private var queue: CardQueue {
+        CardQueue(available: app.quickWork, pending: source.queueing) { c, choice in
+            Task { await source.queue(app, workItem: c.workItem, remove: choice == .unqueue) }
+        }
+    }
+
     private func header(_ b: FactoryBoard) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Yours · runs on \(app.connection.pairedMacName ?? "your Mac")").font(.footnote).foregroundStyle(.secondary)
             StatusChip(text: factoryStatusTitle(b.status), status: factoryItemStatus(b.status))
             if !b.summary.isEmpty { Text(b.summary).fixedSize(horizontal: false, vertical: true) }
-            FactoryControlButtons(status: b.status, pending: pending) { run($0, jsonOf(("factory", b.id))) }
+            FactoryControlButtons(status: b.status, pending: pending) { run($0, jsonOf(("factory", b.id))) } extra: {
+                if app.quickWork {
+                    Button { navigate(.newTask(factory: b.id)) } label: { Label("Add tasks", systemImage: "plus") }
+                }
+            }
         }
     }
 
@@ -146,7 +173,7 @@ struct FactoryBoardView: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(b.lanes) { lane in
-                    LaneBody(lane: lane, open: open(b))
+                    LaneBody(lane: lane, open: open(b), queue: queue)
                         .padding(10)
                         .background(Brand.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                         .containerRelativeFrame(.horizontal) { w, _ in min(276, w - 24) }
@@ -273,9 +300,17 @@ private struct HowItWorks: View {
     }
 }
 
+/// Queueing Up next cards first: whether the Mac can, the changes on their way, and what to do when one is asked for.
+private struct CardQueue {
+    let available: Bool
+    let pending: [Int: Bool]
+    let run: (FactoryBoard.Card, FactoryQueue.Choice) -> Void
+}
+
 private struct LaneBody: View {
     let lane: FactoryBoard.Lane
     let open: (FactoryBoard.Card) -> Void
+    let queue: CardQueue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -289,7 +324,7 @@ private struct LaneBody: View {
             if lane.cards.isEmpty {
                 Text(lane.empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 4)
             }
-            ForEach(lane.cards) { c in BoardCard(card: c) { open(c) } }
+            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue) { open(c) } }
             if lane.more > 0 { Text(verbatim: "and \(lane.more) more").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -298,47 +333,79 @@ private struct LaneBody: View {
 
 private struct BoardCard: View {
     let card: FactoryBoard.Card
+    let queue: CardQueue
     let open: () -> Void
 
     var body: some View {
         let c = card
         let needs = c.waits != nil
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    Image(systemName: c.bug ? "ladybug" : "doc.text").foregroundStyle(c.bug ? Brand.needsYou : Brand.accent)
-                        .accessibilityLabel(c.bug ? "Bug" : "")
-                    Text(verbatim: "#\(c.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    if c.busy {
-                        Circle().fill(Brand.running).frame(width: 8, height: 8)
-                        Text("Working").font(.caption2).foregroundStyle(.secondary)
+        let choice = FactoryQueue.choice(c, available: queue.available)
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 4) {
+                        Image(systemName: c.bug ? "ladybug" : "doc.text").foregroundStyle(c.bug ? Brand.needsYou : Brand.accent)
+                            .accessibilityLabel(c.bug ? "Bug" : "")
+                        Text(verbatim: "#\(c.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        if c.busy {
+                            Circle().fill(Brand.running).frame(width: 8, height: 8)
+                            Text("Working").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(c.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(4).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let line = c.line, !line.isEmpty {
+                        Text(line).font(.footnote).foregroundStyle(needs ? Brand.needsYou : .secondary).lineLimit(3).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    let chips = c.queued || !(c.landing == nil && !c.unassigned && !c.continues && c.strategy == nil && c.helpers == 0)
+                    if chips {
+                        FlowLayout {
+                            if c.queued { Chip(text: "Queued", color: Brand.accent, systemImage: "arrow.up.to.line") }
+                            if let l = c.landing { LandingChip(landing: l) }
+                            if c.unassigned { Chip(text: "Unassigned") }
+                            if c.continues { Chip(text: "Continues it") }
+                            if let s = c.strategy { Chip(text: s) }
+                            if c.helpers > 0 { Chip(text: "+\(c.helpers) session\(c.helpers == 1 ? "" : "s")") }
+                        }
                     }
                 }
-                Text(c.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(4).multilineTextAlignment(.leading)
-                if let line = c.line, !line.isEmpty {
-                    Text(line).font(.footnote).foregroundStyle(needs ? Brand.needsYou : .secondary).lineLimit(3).multilineTextAlignment(.leading)
-                }
-                let chips = !(c.landing == nil && !c.unassigned && !c.continues && c.strategy == nil && c.helpers == 0)
-                if chips {
-                    FlowLayout {
-                        if let l = c.landing { LandingChip(landing: l) }
-                        if c.unassigned { Chip(text: "Unassigned") }
-                        if c.continues { Chip(text: "Continues it") }
-                        if let s = c.strategy { Chip(text: s) }
-                        if c.helpers > 0 { Chip(text: "+\(c.helpers) session\(c.helpers == 1 ? "" : "s")") }
-                    }
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(needs ? Brand.needsYou : Color.secondary.opacity(0.25), lineWidth: needs ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("#\(c.workItem) \(c.title)" + (needs ? ", needs you" : "") + (c.queued ? ", queued" : ""))
+            if let choice { QueueButton(choice: choice, pending: queue.pending[c.workItem]) { queue.run(c, choice) } }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("#\(c.workItem) \(c.title)" + (needs ? ", needs you" : ""))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(needs ? Brand.needsYou : Color.secondary.opacity(0.25), lineWidth: needs ? 2 : 1))
+    }
+}
+
+/// Queue first or Unqueue; while the Mac hasn't answered, what it is doing instead.
+private struct QueueButton: View {
+    let choice: FactoryQueue.Choice
+    /// What was asked for and isn't on the board yet: queued or not.
+    let pending: Bool?
+    let action: () -> Void
+
+    var body: some View {
+        if let pending {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(FactoryQueue.pendingText(queued: pending)).font(.footnote).foregroundStyle(.secondary)
+            }
+        } else {
+            Button(action: action) {
+                Label(choice.title, systemImage: choice == .queueFirst ? "arrow.up.to.line" : "arrow.uturn.down")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.borderless)
+        }
     }
 }
 
@@ -401,23 +468,17 @@ struct FactoryItemView: View {
     let factory: String
     let workItem: Int
     let title: String
-    @State private var source: FactoryBoardSource
     @State private var busy = false
     @State private var confirmMerge = false
 
-    init(factory: String, workItem: Int, title: String) {
-        self.factory = factory
-        self.workItem = workItem
-        self.title = title
-        _source = State(initialValue: FactoryBoardSource(id: factory))
-    }
+    private var source: FactoryBoardSource { app.board(factory) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if let b = source.board, let c = b.card(workItem) {
+                if let b = source.shown, let c = b.card(workItem) {
                     content(b, c)
-                } else if let b = source.board {
+                } else if let b = source.shown {
                     ListEmptyState(text: "#\(workItem) isn't on \(b.name)'s board any more.")
                 } else if let f = source.failure {
                     ErrorRetry(message: f) { Task { await source.load(app, refresh: true) } }
@@ -448,6 +509,7 @@ struct FactoryItemView: View {
             Text(verbatim: "#\(c.workItem) \(c.title)").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             FlowLayout {
                 if let lane { StatusChip(text: lane.title, status: laneStatus(lane.id)) }
+                if c.queued { Chip(text: "Queued", color: Brand.accent, systemImage: "arrow.up.to.line") }
                 if let l = c.landing { LandingChip(landing: l) }
                 if c.bug { Chip(text: "Bug") }
                 if let s = c.strategy { Chip(text: s) }
@@ -505,6 +567,11 @@ struct FactoryItemView: View {
                 Button("Back to Up next") { run("factory.item.requeue", jsonOf(("factory", factory), ("work_items", [String(workItem)]))) }
             } else {
                 Button("Skip this run") { run("factory.item.skip", jsonOf(("factory", b.id), ("work_item", c.workItem))) }
+                if let choice = FactoryQueue.choice(c, available: app.quickWork) {
+                    QueueButton(choice: choice, pending: source.queueing[c.workItem]) {
+                        Task { await source.queue(app, workItem: c.workItem, remove: choice == .unqueue) }
+                    }
+                }
             }
         }
         .buttonStyle(.borderless)

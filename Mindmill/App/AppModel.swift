@@ -82,6 +82,7 @@ final class AppModel {
     private(set) var notice: Notice?
     /// What each place on screen loaded last, so going back to it shows that at once while it loads again.
     @ObservationIgnored let lastLoaded = LastLoaded()
+    @ObservationIgnored private var boards: [String: FactoryBoardSource] = [:]
     private(set) var reviewCards: [JSONObject] = []
     private(set) var structure = AppStructure.default()
     /// The brain's usage limits as the Mac last reported them; nil from a Mac without `usage.get`.
@@ -166,6 +167,7 @@ final class AppModel {
         reviewCards = []
         notice = nil
         lastLoaded.clear()
+        boards = [:]
         structure = AppStructure.default()
         usage = nil
         refresh += 1
@@ -253,6 +255,18 @@ final class AppModel {
     var chats: SessionChats { SessionChats.shared }
 
     func bumpRefresh() { refresh += 1 }
+
+    /// A factory's board, the same for every screen that shows it: one opened again, or come back to, shows what was
+    /// loaded last at once and loads again behind it.
+    func board(_ factory: String) -> FactoryBoardSource {
+        if let b = boards[factory] { return b }
+        let b = FactoryBoardSource(id: factory)
+        boards[factory] = b
+        return b
+    }
+
+    /// Whether this Mac makes tasks without a session (`work.create`, `factory.queue`).
+    var quickWork: Bool { QuickWork.available(connection.lastHello?.features ?? []) }
 
     // MARK: Calls
 

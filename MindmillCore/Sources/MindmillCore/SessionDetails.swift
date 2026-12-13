@@ -59,17 +59,19 @@ public struct SessionBackground: Equatable, Sendable, Hashable {
     }
 }
 
-/// `background.prompt`: a permission, a new MCP server or a question; answered by the option's index
-/// (`session.backgroundAnswer`).
+/// `background.prompt`: a permission (`permission`, with the command or file in `detail`), a new MCP server or a
+/// question; answered by the option's index (`session.backgroundAnswer`).
 public struct BackgroundPrompt: Equatable, Sendable, Hashable {
     public var title: String
     public var detail: String
     public var options: [String]
+    public var permission: Bool
 
-    public init(title: String, detail: String = "", options: [String]) {
+    public init(title: String, detail: String = "", options: [String], permission: Bool = false) {
         self.title = title
         self.detail = detail
         self.options = options
+        self.permission = permission
     }
 
     public static func parse(_ o: JSONObject?) -> BackgroundPrompt? {
@@ -78,7 +80,7 @@ public struct BackgroundPrompt: Equatable, Sendable, Hashable {
         let options = o.strings("options")
         if title.isEmpty && options.isEmpty { return nil }
         return BackgroundPrompt(title: title, detail: (o.string("detail") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                                options: options)
+                                options: options, permission: o.bool("permission") == true)
     }
 }
 
@@ -353,6 +355,7 @@ public enum MacFeature {
     public static let restart = "restart"
     public static let dismissQuestion = "dismissQuestion"
     public static let archiveAsk = "archiveAsk"
+    public static let quickWork = "quickWork"
 }
 
 /// What a Mac from before `session.dismissQuestion` is told instead; it settles the question all the same.
