@@ -90,6 +90,6 @@ struct DiagramWeb: UIViewRepresentable {
         let html = Diagrams.page(source, dark: scheme == .dark, thumb: thumb)
         guard context.coordinator.html != html else { return }
         context.coordinator.html = html
-        w.loadHTMLString(html, baseURL: URL(string: "https://mindmill.local/"))
+        w.loadHTMLString(html, baseURL: URL(string: "https://mindwheel.local/"))
     }
 }

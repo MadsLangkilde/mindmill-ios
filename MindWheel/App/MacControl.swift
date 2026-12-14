@@ -58,7 +58,7 @@ extension AppModel {
     func lookViaMac(refresh: Bool = false) async {
         guard connection.state.isConnected,
               let r = try? await connection.rpc.call("network.nearby", jsonOf(("refresh", refresh ? true : nil)), timeout: 30) else { return }
-        guests.foundByMac(r.objects("mindmills").compactMap(MindWheelLink.fromNearby))
+        guests.foundByMac(r.objects("mindwheels").compactMap(MindWheelLink.fromNearby))
         finder.remember(r.objects("computers").compactMap(TailnetComputer.from))
     }
 }

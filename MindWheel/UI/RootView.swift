@@ -117,7 +117,7 @@ struct MainView: View {
             Navigator.shown = navigator
             openPending(app.pendingRoute)
             #if DEBUG
-            if ProcessInfo.processInfo.environment["MINDMILL_DRAWER"] == "1" { drawerOpen = true }
+            if ProcessInfo.processInfo.environment["MINDWHEEL_DRAWER"] == "1" { drawerOpen = true }
             #endif
         }
     }

@@ -198,7 +198,7 @@ struct ZoomingWebView: UIViewRepresentable {
     }
 }
 
-/// Answers `mindmill-preview://` requests from the Mac with `preview.get`.
+/// Answers `mindwheel-preview://` requests from the Mac with `preview.get`.
 @MainActor
 final class MacPreviewSchemeHandler: NSObject, WKURLSchemeHandler {
     let app: AppModel

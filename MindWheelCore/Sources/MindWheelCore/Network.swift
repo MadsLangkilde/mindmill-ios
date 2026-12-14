@@ -326,7 +326,7 @@ public func joiningText(_ joining: String?) -> String? {
 /// The text a guest signs to join: the host's challenge and the certificate the guest saw.
 public enum JoinProof {
     public static func message(nonce: String, fingerprint: String) -> Data {
-        Data("mindmill-join-v1\n\(nonce)\n\(fingerprint.lowercased())".utf8)
+        Data("mindwheel-join-v1\n\(nonce)\n\(fingerprint.lowercased())".utf8)
     }
 
     public static func keyId(publicKeyBase64: String) -> String {

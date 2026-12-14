@@ -35,7 +35,7 @@ extension AppModel {
     /// Asks once for permission, then registers with APNs; the token goes to the Mac with `push.register`.
     func setUpNotifications() {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["MINDMILL_PAIR"] != nil { return }
+        if ProcessInfo.processInfo.environment["MINDWHEEL_PAIR"] != nil { return }
         #endif
         Task {
             let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false

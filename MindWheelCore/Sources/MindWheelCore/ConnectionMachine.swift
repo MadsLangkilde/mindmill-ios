@@ -211,7 +211,7 @@ public final class ConnectionMachine {
 
 /// Whether a failed try means MindWheel is closed on a Mac that is there: it refused the connection (nothing listens on
 /// the port), or its launcher greeted. Not when the phone is offline, MindWheel hangs, or the certificate is wrong.
-public func mindmillClosed(_ problem: ConnectionProblem, launcherGreets: Bool) -> Bool {
+public func mindwheelClosed(_ problem: ConnectionProblem, launcherGreets: Bool) -> Bool {
     problem.kind != .noNetwork && problem.kind != .notAnswering && !problem.needsUser && (problem.kind == .refused || launcherGreets)
 }
 

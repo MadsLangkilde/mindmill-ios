@@ -24,10 +24,8 @@ final class ChatItemTests: XCTestCase {
         XCTAssertNil(item(#"{"role":"assistant","text":"✉ x\ny"}"#).from)
     }
 
-    func testTheMacAppIsASenderUnderItsOldNameToo() {
-        for label in ["the MindWheel app", "the Mindmill app"] {
-            XCTAssertEqual(item(#"{"role":"user","text":"✉ \#(label)\nBuild done"}"#).from, Sender(name: "MindWheel", kind: "app"), label)
-        }
+    func testTheMacAppIsASender() {
+        XCTAssertEqual(item(#"{"role":"user","text":"✉ the MindWheel app\nBuild done"}"#).from, Sender(name: "MindWheel", kind: "app"))
     }
 
     func testPreviewsAndTime() {
@@ -119,7 +117,7 @@ final class ChatRowsTests: XCTestCase {
         XCTAssertEqual(ToolSteps.bash("kb crew send s1 \"hello there\""), "Messaged a session: “hello there”")
         XCTAssertEqual(ToolSteps.describe("mcp__github__create_issue", ""), "github: create issue")
         XCTAssertEqual(ToolSteps.describe("WebFetch", "https://example.com/a"), "Read example.com")
-        XCTAssertEqual(ToolSteps.describe("Skill", "mindmill:idea now"), "Used the mindmill:idea skill")
+        XCTAssertEqual(ToolSteps.describe("Skill", "mindwheel:idea now"), "Used the mindwheel:idea skill")
     }
 }
 

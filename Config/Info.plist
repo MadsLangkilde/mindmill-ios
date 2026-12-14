@@ -11,13 +11,13 @@
 	<string>MindWheel finds and connects to MindWheel on your Mac, and to other people's MindWheels, on this network and over Tailscale.</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_mindmill._tcp</string>
+		<string>_mindwheel._tcp</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>dk.langkilde.mindmill.pair</string>
+			<string>dk.langkilde.mindwheel.pair</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>kb</string>
@@ -25,10 +25,10 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>dk.langkilde.mindmill.join</string>
+			<string>dk.langkilde.mindwheel.join</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>mindmill</string>
+				<string>mindwheel</string>
 			</array>
 		</dict>
 	</array>

@@ -19,7 +19,7 @@ def _png(color):
     return _PNG[color]
 
 
-_LINK = "itms-services://?action=download-manifest&url=https://mac.example.ts.net/mindmill/{}/manifest.plist"
+_LINK = "itms-services://?action=download-manifest&url=https://mac.example.ts.net/mindwheel/{}/manifest.plist"
 
 DELIVERIES = [
     {"id": "d5", "scope": "acme-ios", "target": "ios", "kind": "url", "title": "Acme iOS (ad hoc)", "platform": "ios", "state": "failed",

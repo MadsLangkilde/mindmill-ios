@@ -118,7 +118,7 @@ final class AppModel {
             let ok = path.status == .satisfied
             Task { @MainActor in self?.connection.onNetworkChanged(available: ok) }
         }
-        monitor.start(queue: DispatchQueue(label: "mindmill.network"))
+        monitor.start(queue: DispatchQueue(label: "mindwheel.network"))
         connection.start()
         finder.shown()
         observeConnection()

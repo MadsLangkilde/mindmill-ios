@@ -35,13 +35,10 @@ public struct Sender: Equatable, Sendable, Hashable {
         return (rest, "")
     }
 
-    /// The Mac app as a sender; sessions logged before the rename keep the old name.
-    static let appLabels: Set<String> = ["the MindWheel app", "the Mindmill app"]
-
     /// The label of an old sender line as the Mac names it: "Overview", "MindWheel", "Session “Login” (lead)".
     public static func name(_ label: String) -> String {
         if label == "the overview session" { return "Overview" }
-        if appLabels.contains(label) { return "MindWheel" }
+        if label == "the MindWheel app" { return "MindWheel" }
         if label == "the command line" { return "The command line" }
         if label.hasSuffix(" (lead)") { return "Session “\(label.dropLast(7))” (lead)" }
         if label.hasPrefix("the ") { return label.prefix(1).uppercased() + label.dropFirst() }
@@ -51,7 +48,7 @@ public struct Sender: Equatable, Sendable, Hashable {
     public static func kind(_ label: String) -> String {
         let l = label.lowercased()
         if label == "the overview session" { return "overview" }
-        if appLabels.contains(label) { return "app" }
+        if label == "the MindWheel app" { return "app" }
         if label == "the command line" { return "cli" }
         if l.hasPrefix("the ") && l.contains("factory") { return "factory" }
         if l.hasPrefix("the ") && l.contains("voice") { return "voice" }

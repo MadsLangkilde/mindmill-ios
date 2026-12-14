@@ -66,8 +66,8 @@ public enum WebZoom {
         if (document.body) document.body.style.setProperty('touch-action', 'auto', 'important');
       }
       fix();
-      if (!window.__mindmillZoom && window.MutationObserver && document.documentElement) {
-        window.__mindmillZoom = true;
+      if (!window.__mindwheelZoom && window.MutationObserver && document.documentElement) {
+        window.__mindwheelZoom = true;
         new MutationObserver(fix).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] });
       }
     })();

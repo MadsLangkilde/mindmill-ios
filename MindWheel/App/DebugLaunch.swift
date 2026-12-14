@@ -2,16 +2,16 @@
 import Foundation
 import MindWheelCore
 
-/// For trying screens in the simulator against Scripts/fake-mac: `MINDMILL_PAIR` pairs with an invite on launch,
-/// `MINDMILL_MODE` picks Plan or Build, `MINDMILL_SCREEN` opens a screen. Debug builds only.
+/// For trying screens in the simulator against Scripts/fake-mac: `MINDWHEEL_PAIR` pairs with an invite on launch,
+/// `MINDWHEEL_MODE` picks Plan or Build, `MINDWHEEL_SCREEN` opens a screen. Debug builds only.
 extension AppModel {
     func debugLaunch() {
         let env = ProcessInfo.processInfo.environment
-        if let m = env["MINDMILL_MODE"] { setMode(Mode.of(m)) }
-        if let raw = env["MINDMILL_PAIR"], let invite = PairingInvite.parse(raw), connection.pairings.find(invite.fingerprint) == nil {
+        if let m = env["MINDWHEEL_MODE"] { setMode(Mode.of(m)) }
+        if let raw = env["MINDWHEEL_PAIR"], let invite = PairingInvite.parse(raw), connection.pairings.find(invite.fingerprint) == nil {
             Task { try? await connection.pair(invite, code: invite.code, deviceName: "Simulator") }
         }
-        if let s = env["MINDMILL_SCREEN"], let r = DebugRoutes.route(s) {
+        if let s = env["MINDWHEEL_SCREEN"], let r = DebugRoutes.route(s) {
             Task {
                 _ = await connection.awaitConnected(timeout: 10)
                 try? await Task.sleep(nanoseconds: 800_000_000)
@@ -53,7 +53,7 @@ enum DebugRoutes {
         case "skills": return .skillsTools(tab: arg ?? "skills")
         case "skill": return .skillEditor(name: arg)
         case "sharing": return .sharingDefaults()
-        case "othermindmills": return .otherMindWheels()
+        case "othermindwheels": return .otherMindWheels()
         case "network": return .network
         case "factorysharing": return .factorySharing(id: arg ?? "f1", name: "Factory")
         case "voicesettings": return .voiceSettings

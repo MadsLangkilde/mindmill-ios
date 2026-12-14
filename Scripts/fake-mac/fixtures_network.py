@@ -74,7 +74,7 @@ def answer(method, p):
             out.append({"name": "Checkout team", "email": "", "who": {"kind": "team", "value": "checkout"}})
         return {"people": out}, []
     if method == "network.nearby":
-        return {"mindmills": NEARBY}, []
+        return {"mindwheels": NEARBY}, []
     if method == "factory.sharing.get":
         s = SHARING.setdefault(p.get("id"), {"visibility": "private", "rules": [
             {"id": "r1", "who": {"kind": "person", "value": KEY_A}, "permissions": ["see", "view", "answer", "control"]},

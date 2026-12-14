@@ -427,7 +427,7 @@ public final class RemoteConnection {
             }
             var restarting = false
             if case .restarting = restart { restarting = true }
-            if networkAvailable && mindmillClosed(problem, launcherGreets: greets) {
+            if networkAvailable && mindwheelClosed(problem, launcherGreets: greets) {
                 m.reset()
                 let notAnswering = (greets && problem.kind == .timeout) || startSaidRunning
                 setState(.macClosed(macName: current.macName, canStart: current.launcherPort != nil, declined: declined, notAnswering: notAnswering))

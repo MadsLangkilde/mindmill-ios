@@ -42,7 +42,7 @@ final class FindingTests: XCTestCase {
     }
 
     func testReadsAPairingOfferAndAnswersWithTheDevice() {
-        let line = #"{"v":1,"kind":"mindmill.pair","name":"Studio","owner":"Sam","hosts":["100.64.0.2"],"port":7878,"fp":"\#(fp.uppercased())","expiresIn":120}"#
+        let line = #"{"v":1,"kind":"mindwheel.pair","name":"Studio","owner":"Sam","hosts":["100.64.0.2"],"port":7878,"fp":"\#(fp.uppercased())","expiresIn":120}"#
         let offer = PairOffer.parse(line, now: t0)
         XCTAssertEqual(offer?.link.name, "Studio")
         XCTAssertEqual(offer?.link.fingerprint, fp)
@@ -50,10 +50,10 @@ final class FindingTests: XCTestCase {
         XCTAssertEqual(offer?.expiresAt, t0.addingTimeInterval(120))
         XCTAssertEqual(offer?.live(t0.addingTimeInterval(119)), true)
         XCTAssertEqual(offer?.live(t0.addingTimeInterval(120)), false)
-        XCTAssertNil(PairOffer.parse(#"{"kind":"mindmill.join","hosts":["100.64.0.2"],"port":7878,"fp":"\#(fp)"}"#))
-        XCTAssertNil(PairOffer.parse(#"{"kind":"mindmill.pair","hosts":[],"port":7878,"fp":"\#(fp)"}"#))
+        XCTAssertNil(PairOffer.parse(#"{"kind":"mindwheel.join","hosts":["100.64.0.2"],"port":7878,"fp":"\#(fp)"}"#))
+        XCTAssertNil(PairOffer.parse(#"{"kind":"mindwheel.pair","hosts":[],"port":7878,"fp":"\#(fp)"}"#))
         XCTAssertNil(PairOffer.parse("not json"))
-        XCTAssertEqual(PairOffer.parse(#"{"kind":"mindmill.pair","hosts":["h"],"port":1,"fp":"\#(fp)","expiresIn":99999}"#, now: t0)?.expiresAt,
+        XCTAssertEqual(PairOffer.parse(#"{"kind":"mindwheel.pair","hosts":["h"],"port":1,"fp":"\#(fp)","expiresIn":99999}"#, now: t0)?.expiresAt,
                        t0.addingTimeInterval(3600))
         let answer = parseJSONObject(PairOffer.answer(device: "Test Phone").trimmingCharacters(in: .newlines))
         XCTAssertEqual(answer?.bool("ok"), true)
@@ -85,7 +85,7 @@ final class FindingTests: XCTestCase {
     }
 
     func testInvitesAndTailnetComputers() {
-        let link = MindWheelLink.parseInvite("mindmill://join?v=1&hosts=100.64.0.2,192.168.1.5&port=7900&fp=\(fp)&invite=abc&name=Studio&owner=Sam")
+        let link = MindWheelLink.parseInvite("mindwheel://join?v=1&hosts=100.64.0.2,192.168.1.5&port=7900&fp=\(fp)&invite=abc&name=Studio&owner=Sam")
         XCTAssertEqual(link?.hosts, ["100.64.0.2", "192.168.1.5"])
         XCTAssertEqual(link?.port, 7900)
         XCTAssertEqual(link?.invite, "abc")

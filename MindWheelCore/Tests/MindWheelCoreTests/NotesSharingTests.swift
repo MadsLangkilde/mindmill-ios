@@ -74,19 +74,19 @@ final class NotesSharingTests: XCTestCase {
 final class SkillsTests: XCTestCase {
     private let skills = SkillInfo.list(parseJSONObject(#"""
     {"skills":[
-      {"name":"idea","command":"/mindmill:idea","description":" Capture an idea ","source":"plugin","plugin":"mindmill"},
+      {"name":"idea","command":"/mindwheel:idea","description":" Capture an idea ","source":"plugin","plugin":"mindwheel"},
       {"name":"release-notes","command":"/release-notes","source":"user","location":"user","editable":true},
       {"name":"lint","command":"lint","source":"project","location":"project","scope":"acme"},
       {"name":"review","command":"/review","source":"command"},
-      {"name":"x","command":"/mindmill:idea"},
+      {"name":"x","command":"/mindwheel:idea"},
       {"description":"nameless"}
     ]}
     """#))
 
     func testParse() {
-        XCTAssertEqual(skills.map(\.command), ["/mindmill:idea", "/release-notes", "/lint", "/review"])
+        XCTAssertEqual(skills.map(\.command), ["/mindwheel:idea", "/release-notes", "/lint", "/review"])
         XCTAssertEqual(skills[0].description, "Capture an idea")
-        XCTAssertEqual(skills.map(\.sourceLabel), ["mindmill", "Mine", "This project", "Command"])
+        XCTAssertEqual(skills.map(\.sourceLabel), ["mindwheel", "Mine", "This project", "Command"])
         XCTAssertEqual(skills.map(\.isOwn), [false, true, true, false])
         XCTAssertEqual(SkillInfo.parse(parseJSONObject(#"{"command":"/a:b"}"#)!)?.sourceLabel, "a")
         XCTAssertEqual(SkillInfo.parse(parseJSONObject(#"{"name":"solo"}"#)!)?.command, "/solo")
@@ -96,7 +96,7 @@ final class SkillsTests: XCTestCase {
         XCTAssertEqual(SlashSkills.query("/rel"), "rel")
         XCTAssertNil(SlashSkills.query("/rel notes"))
         XCTAssertNil(SlashSkills.query("rel"))
-        XCTAssertEqual(SlashSkills.matches(skills, "idea").map(\.command), ["/mindmill:idea"])
+        XCTAssertEqual(SlashSkills.matches(skills, "idea").map(\.command), ["/mindwheel:idea"])
         XCTAssertEqual(SlashSkills.matches(skills, "re").map(\.command), ["/review", "/release-notes"])
         XCTAssertEqual(SlashSkills.matches(skills, "").count, 4)
         XCTAssertEqual(SlashSkills.matches(skills, "int").map(\.command), ["/lint"])

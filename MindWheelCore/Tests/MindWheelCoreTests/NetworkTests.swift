@@ -44,7 +44,7 @@ final class NetworkTests: XCTestCase {
     }
 
     func testTheJoinProofIsWhatTheMacChecks() throws {
-        XCTAssertEqual(String(data: JoinProof.message(nonce: "n1", fingerprint: "AB"), encoding: .utf8), "mindmill-join-v1\nn1\nab")
+        XCTAssertEqual(String(data: JoinProof.message(nonce: "n1", fingerprint: "AB"), encoding: .utf8), "mindwheel-join-v1\nn1\nab")
         let secrets = MemorySecretStore()
         let key = try XCTUnwrap(PersonKey.load(secrets, enclave: false))
         let again = try XCTUnwrap(PersonKey.load(secrets, enclave: false))
@@ -102,7 +102,7 @@ final class GuestsTests: XCTestCase {
                        MindWheelLink.nearby(service: "My Mac", txt: ["fp": mine], host: "10.0.0.3", port: 7878)!])
         XCTAssertEqual(g.nearby.map(\.name), ["Ann's Mac"])
         XCTAssertEqual(g.found.map(\.name), ["Ann's Mac", "My Mac"])
-        let l = g.openInvite("mindmill://join?hosts=10.0.0.9&port=7878&fp=\(fp)&invite=xyz&name=Ann%27s%20Mac")!
+        let l = g.openInvite("mindwheel://join?hosts=10.0.0.9&port=7878&fp=\(fp)&invite=xyz&name=Ann%27s%20Mac")!
         g.connection(id: l.id)?.disconnect()
         XCTAssertEqual(GuestStore(secrets: secrets, plain: MemoryPlainStore()).loadLinks().map(\.id), [l.id])
         XCTAssertEqual(g.saved.first?.invite, "xyz")
@@ -138,7 +138,7 @@ final class GuestsTests: XCTestCase {
         host.answers["factories.shared"] = jsonOf(("factories", [jsonOf(("id", "f1"), ("name", "API"), ("status", "running"), ("can", ["see", "view"]))]))
         let key = PersonKey.load(MemorySecretStore(), enclave: false)!
         let g = guests(MemorySecretStore(), nil, opener: host, signer: key.signer(name: "Robin", email: "robin@example.com"))
-        let c = g.openInvite("mindmill://join?hosts=10.0.0.9&port=7878&fp=\(fp)&invite=xyz&name=Studio")!
+        let c = g.openInvite("mindwheel://join?hosts=10.0.0.9&port=7878&fp=\(fp)&invite=xyz&name=Studio")!
         let conn = try XCTUnwrap(g.connection(id: c.id))
         for _ in 0..<200 where conn.factories.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
         XCTAssertEqual(conn.state, .admitted)

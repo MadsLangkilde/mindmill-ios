@@ -63,7 +63,7 @@ public struct MindWheelLink: Equatable, Sendable, Hashable, Identifiable {
                             hosts: o.strings("hosts"), port: o.int("port") ?? 7878, fingerprint: fp, invite: o.string("invite"))
     }
 
-    /// One entry of the Mac's `network.nearby` `mindmills[]`.
+    /// One entry of the Mac's `network.nearby` `mindwheels[]`.
     public static func fromNearby(_ o: JSONObject) -> MindWheelLink? {
         guard let fp = o.string("fingerprint"), fp.count >= 16 else { return nil }
         let hosts = o.strings("hosts")
@@ -73,10 +73,10 @@ public struct MindWheelLink: Equatable, Sendable, Hashable, Identifiable {
                             fingerprint: fp, joining: joining)
     }
 
-    /// `mindmill://join?v=1&hosts=…&port=…&fp=…&invite=…&name=…&owner=…`; nil when it isn't one.
+    /// `mindwheel://join?v=1&hosts=…&port=…&fp=…&invite=…&name=…&owner=…`; nil when it isn't one.
     public static func parseInvite(_ text: String) -> MindWheelLink? {
         guard let c = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              c.scheme?.lowercased() == "mindmill", c.host?.lowercased() == "join" else { return nil }
+              c.scheme?.lowercased() == "mindwheel", c.host?.lowercased() == "join" else { return nil }
         var q: [String: String] = [:]
         for item in c.queryItems ?? [] { q[item.name] = item.value ?? "" }
         guard let fp = q["fp"], fp.count >= 16 else { return nil }
@@ -204,7 +204,7 @@ public struct PairOffer: Equatable, Sendable {
 
     /// One line from a Mac; nil when it isn't a pairing offer.
     public static func parse(_ line: String, now: Date = Date()) -> PairOffer? {
-        guard let o = parseJSONObject(line.trimmingCharacters(in: .whitespacesAndNewlines)), o.string("kind") == "mindmill.pair",
+        guard let o = parseJSONObject(line.trimmingCharacters(in: .whitespacesAndNewlines)), o.string("kind") == "mindwheel.pair",
               let fp = o.string("fp").flatMap(PairingInvite.normalizeFingerprint) else { return nil }
         let hosts = o.strings("hosts").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         guard !hosts.isEmpty, let port = o.int("port"), (1...65535).contains(port) else { return nil }

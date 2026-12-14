@@ -82,7 +82,7 @@ public enum Route: Hashable, Sendable {
     /// Someone else's MindWheel, by its link id.
     case guestMindWheel(id: String)
     /// A factory someone else's MindWheel shares with the phone.
-    case guestFactory(mindmill: String, factory: String, name: String)
+    case guestFactory(mindwheel: String, factory: String, name: String)
     /// On the phone's Mac: who may connect from other MindWheels, and join requests.
     case network
     /// On the phone's Mac: who else may see and use a factory.

@@ -10,7 +10,7 @@ final class FakeLauncherMac: LineConnector, @unchecked Sendable {
     private(set) var tried: [String] = []
     private let lock = NSLock()
 
-    init(greeting: String? = "MINDMILL 1 00112233445566778899aabbccddeeff", reachable: Set<String> = ["127.0.0.1"],
+    init(greeting: String? = "MINDWHEEL 1 00112233445566778899aabbccddeeff", reachable: Set<String> = ["127.0.0.1"],
          answer: @escaping (String?) -> String?) {
         self.greeting = greeting
         self.reachable = reachable
@@ -57,11 +57,11 @@ final class LauncherTests: XCTestCase {
     }
 
     func testReadsTheGreetingAndTheAnswer() {
-        XCTAssertEqual(LauncherGreeting.parse("MINDMILL 1 \(nonce)"), LauncherGreeting(version: 1, nonce: nonce))
-        XCTAssertEqual(LauncherGreeting.parse("MINDMILL 2 \(nonce)\r")?.version, 2)
-        XCTAssertNil(LauncherGreeting.parse("MINDMILL 0 \(nonce)"))
-        XCTAssertNil(LauncherGreeting.parse("MINDMILL two \(nonce)"))
-        XCTAssertNil(LauncherGreeting.parse("MINDMILL 1 0011"))
+        XCTAssertEqual(LauncherGreeting.parse("MINDWHEEL 1 \(nonce)"), LauncherGreeting(version: 1, nonce: nonce))
+        XCTAssertEqual(LauncherGreeting.parse("MINDWHEEL 2 \(nonce)\r")?.version, 2)
+        XCTAssertNil(LauncherGreeting.parse("MINDWHEEL 0 \(nonce)"))
+        XCTAssertNil(LauncherGreeting.parse("MINDWHEEL two \(nonce)"))
+        XCTAssertNil(LauncherGreeting.parse("MINDWHEEL 1 0011"))
         XCTAssertNil(LauncherGreeting.parse("HTTP/1.1 400 Bad Request"))
         XCTAssertNil(LauncherGreeting.parse(nil))
         XCTAssertEqual(MacLauncher.parseAnswer("OK started"), .started)
@@ -97,13 +97,13 @@ final class LauncherTests: XCTestCase {
         let r1 = await MacLauncher(connector: old).restart(hosts: ["127.0.0.1"], port: 1, token: token)
         XCTAssertEqual(r1, .oldLauncher)
         XCTAssertTrue(old.heard.isEmpty, "a version 1 launcher is asked nothing")
-        let v2 = FakeLauncherMac(greeting: "MINDMILL 2 \(nonce)") { [proof] line in line == "RESTART \(proof)" ? "OK restarted" : "NO" }
+        let v2 = FakeLauncherMac(greeting: "MINDWHEEL 2 \(nonce)") { [proof] line in line == "RESTART \(proof)" ? "OK restarted" : "NO" }
         let r2 = await MacLauncher(connector: v2).restart(hosts: ["127.0.0.1"], port: 1, token: token)
         XCTAssertEqual(r2, .restarted)
-        let started = await MacLauncher(connector: FakeLauncherMac(greeting: "MINDMILL 2 \(nonce)") { _ in "OK started" })
+        let started = await MacLauncher(connector: FakeLauncherMac(greeting: "MINDWHEEL 2 \(nonce)") { _ in "OK started" })
             .restart(hosts: ["127.0.0.1"], port: 1, token: token)
         XCTAssertEqual(started, .started)
-        let no = await MacLauncher(connector: FakeLauncherMac(greeting: "MINDMILL 2 \(nonce)") { _ in "NO" })
+        let no = await MacLauncher(connector: FakeLauncherMac(greeting: "MINDWHEEL 2 \(nonce)") { _ in "NO" })
             .restart(hosts: ["127.0.0.1"], port: 1, token: token)
         XCTAssertEqual(no, .refused)
     }
@@ -149,12 +149,12 @@ final class LauncherTests: XCTestCase {
     }
 
     func testMindWheelIsClosedWhenTheMacRefusesOrItsLauncherGreets() {
-        XCTAssertTrue(mindmillClosed(ConnectionProblem(.refused), launcherGreets: false))
-        XCTAssertTrue(mindmillClosed(ConnectionProblem(.timeout), launcherGreets: true))
-        XCTAssertFalse(mindmillClosed(ConnectionProblem(.timeout), launcherGreets: false))
-        XCTAssertFalse(mindmillClosed(ConnectionProblem(.noNetwork), launcherGreets: true))
-        XCTAssertFalse(mindmillClosed(ConnectionProblem(.certificate), launcherGreets: true))
-        XCTAssertFalse(mindmillClosed(ConnectionProblem(.notAnswering), launcherGreets: true))
+        XCTAssertTrue(mindwheelClosed(ConnectionProblem(.refused), launcherGreets: false))
+        XCTAssertTrue(mindwheelClosed(ConnectionProblem(.timeout), launcherGreets: true))
+        XCTAssertFalse(mindwheelClosed(ConnectionProblem(.timeout), launcherGreets: false))
+        XCTAssertFalse(mindwheelClosed(ConnectionProblem(.noNetwork), launcherGreets: true))
+        XCTAssertFalse(mindwheelClosed(ConnectionProblem(.certificate), launcherGreets: true))
+        XCTAssertFalse(mindwheelClosed(ConnectionProblem(.notAnswering), launcherGreets: true))
     }
 
     func testRestartGoesThroughMindWheelThenTheLauncherThenTheUser() {

@@ -16,10 +16,10 @@ if [ -z "$SKIP_BUILD" ]; then
 fi
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl install "$SIM" "$DD"/Build/Products/Debug-iphonesimulator/MindWheel.app
-xcrun simctl terminate "$SIM" dk.langkilde.mindmill 2>/dev/null || true
+xcrun simctl terminate "$SIM" dk.langkilde.mindwheel 2>/dev/null || true
 INVITE=$(cat "$INVITE_FILE" 2>/dev/null || true)
-SIMCTL_CHILD_MINDMILL_PAIR="$INVITE" SIMCTL_CHILD_MINDMILL_SCREEN="$SCREEN" SIMCTL_CHILD_MINDMILL_MODE="$MODE" \
-  xcrun simctl launch "$SIM" dk.langkilde.mindmill >/dev/null
+SIMCTL_CHILD_MINDWHEEL_PAIR="$INVITE" SIMCTL_CHILD_MINDWHEEL_SCREEN="$SCREEN" SIMCTL_CHILD_MINDWHEEL_MODE="$MODE" \
+  xcrun simctl launch "$SIM" dk.langkilde.mindwheel >/dev/null
 sleep ${WAIT:-6}
 xcrun simctl io "$SIM" screenshot "$OUT" >/dev/null
 echo "$OUT"

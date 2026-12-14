@@ -2,9 +2,9 @@
 import fixtures
 
 SKILLS = [
-    {"name": "idea", "command": "/mindmill:idea", "description": "Capture an idea and file it under Ideas.", "source": "plugin", "plugin": "mindmill"},
-    {"name": "research", "command": "/mindmill:research", "description": "Research a question and write up what was found.",
-     "source": "plugin", "plugin": "mindmill"},
+    {"name": "idea", "command": "/mindwheel:idea", "description": "Capture an idea and file it under Ideas.", "source": "plugin", "plugin": "mindwheel"},
+    {"name": "research", "command": "/mindwheel:research", "description": "Research a question and write up what was found.",
+     "source": "plugin", "plugin": "mindwheel"},
     {"name": "release-notes", "command": "/release-notes", "description": "Write release notes from the merged pull requests since the last tag.",
      "source": "user", "location": "user", "editable": True},
     {"name": "checkout-copy", "command": "/checkout-copy", "description": "Check checkout texts against the copy guide.",
@@ -17,7 +17,7 @@ CONTENT = {
     "checkout-copy": "---\nname: checkout-copy\ndescription: Check checkout texts against the copy guide.\n---\n\nRead docs/copy-guide.md first.\n",
 }
 PLUGINS = [
-    {"id": "mindmill@mindmill", "name": "mindmill", "marketplace": "mindmill", "version": "3.2.0", "scope": "user", "enabled": True,
+    {"id": "mindwheel@mindwheel", "name": "mindwheel", "marketplace": "mindwheel", "version": "3.2.0", "scope": "user", "enabled": True,
      "description": "Knowledge base, tracker and sessions."},
     {"id": "swift-lsp@tools", "name": "swift-lsp", "marketplace": "tools", "version": "1.0.4", "scope": "user", "enabled": False,
      "description": "Swift language server for code navigation."},

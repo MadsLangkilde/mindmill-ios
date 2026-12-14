@@ -9,7 +9,7 @@ public final class PairOfferListener: @unchecked Sendable {
     private let port: UInt16
     private let allow: @Sendable (String) -> Bool
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "mindmill.offers")
+    private let queue = DispatchQueue(label: "mindwheel.offers")
 
     public init(port: Int = PairOffer.port, allow: @escaping @Sendable (String) -> Bool = PairOffer.fromTailnet,
                 deviceName: @escaping @Sendable () -> String, onOffer: @escaping @Sendable (PairOffer) -> Void) {

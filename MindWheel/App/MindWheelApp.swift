@@ -31,6 +31,6 @@ extension AppModel {
     /// A `kb://pair?…` link opened from the camera or another app goes to pairing with the invite filled in.
     func openURL(_ url: URL) {
         if PairingInvite.parse(url.absoluteString) != nil { pendingInvite = url.absoluteString }
-        if url.scheme?.lowercased() == "mindmill" { pendingRoute = .otherMindWheels(invite: url.absoluteString) }
+        if url.scheme?.lowercased() == "mindwheel" { pendingRoute = .otherMindWheels(invite: url.absoluteString) }
     }
 }

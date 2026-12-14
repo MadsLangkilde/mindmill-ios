@@ -78,7 +78,7 @@ public struct LauncherGreeting: Equatable, Sendable {
     public static func parse(_ line: String?) -> LauncherGreeting? {
         guard let l = line?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         let parts = l.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3, parts[0] == "MINDMILL", let v = Int(parts[1]), (1...999).contains(v), parts[1].first != "0",
+        guard parts.count == 3, parts[0] == "MINDWHEEL", let v = Int(parts[1]), (1...999).contains(v), parts[1].first != "0",
               parts[2].count == 32, parts[2].allSatisfy(\.isHexDigit) else { return nil }
         return LauncherGreeting(version: v, nonce: parts[2])
     }
@@ -185,7 +185,7 @@ public struct TCPLineConnector: LineConnector {
 /// One line-based TCP connection; also used for the connections the pairing-offer listener accepts.
 public final class TCPLineLink: LineLink, @unchecked Sendable {
     private let connection: NWConnection
-    private let queue = DispatchQueue(label: "mindmill.line")
+    private let queue = DispatchQueue(label: "mindwheel.line")
     private var buffer = Data()
     private var ended = false
 

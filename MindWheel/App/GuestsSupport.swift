@@ -2,7 +2,7 @@ import Foundation
 import MindWheelCore
 import UIKit
 
-/// MindWheels announced on the local network as `_mindmill._tcp`, resolved for their address and TXT record.
+/// MindWheels announced on the local network as `_mindwheel._tcp`, resolved for their address and TXT record.
 @MainActor
 final class BonjourNearbyBrowser: NSObject, NearbyBrowser {
     private var browser: NetServiceBrowser?
@@ -15,7 +15,7 @@ final class BonjourNearbyBrowser: NSObject, NearbyBrowser {
         let b = NetServiceBrowser()
         b.delegate = self
         browser = b
-        b.searchForServices(ofType: "_mindmill._tcp.", inDomain: "local.")
+        b.searchForServices(ofType: "_mindwheel._tcp.", inDomain: "local.")
     }
 
     func stop() {
@@ -135,6 +135,6 @@ extension AppModel {
     func lookForMindWheelsViaMac(refresh: Bool = false) async {
         guard connection.state.isConnected,
               let r = try? await connection.rpc.call("network.nearby", jsonOf(("refresh", refresh ? true : nil)), timeout: 30) else { return }
-        guests.foundByMac(r.objects("mindmills").compactMap(MindWheelLink.fromNearby))
+        guests.foundByMac(r.objects("mindwheels").compactMap(MindWheelLink.fromNearby))
     }
 }

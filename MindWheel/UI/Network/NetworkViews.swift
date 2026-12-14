@@ -175,10 +175,10 @@ struct OtherMindWheelsView: View {
                 if all.isEmpty {
                     SearchingThenEmpty(empty: "None found yet. MindWheels on the same Wi-Fi or your Tailscale show here when their owners share them; or open an invite link.")
                 }
-                ForEach(all) { l in mindmillRow(l, nearbyOnly: !guests.isSaved(l.id)) }
+                ForEach(all) { l in mindwheelRow(l, nearbyOnly: !guests.isSaved(l.id)) }
             }
             Section("Invite link") {
-                TextField("mindmill://join?…", text: $link, axis: .vertical)
+                TextField("mindwheel://join?…", text: $link, axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onChange(of: link) { _, _ in problem = nil }
@@ -186,7 +186,7 @@ struct OtherMindWheelsView: View {
                 ButtonRow {
                     Button("Connect") {
                         if let l = guests.openInvite(link) { navigate(.guestMindWheel(id: l.id)) } else {
-                            problem = "That isn't a MindWheel invite link. It starts with mindmill://join."
+                            problem = "That isn't a MindWheel invite link. It starts with mindwheel://join."
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -210,7 +210,7 @@ struct OtherMindWheelsView: View {
         }
     }
 
-    private func mindmillRow(_ l: MindWheelLink, nearbyOnly: Bool) -> some View {
+    private func mindwheelRow(_ l: MindWheelLink, nearbyOnly: Bool) -> some View {
         let st = app.guests.connection(id: l.id)?.state
         let status: String = {
             if let st { return st.title }
@@ -296,7 +296,7 @@ struct GuestMindWheelView: View {
                         ListEmptyState(text: "Nothing shared with you yet.", systemImage: "lock")
                     }
                     ForEach(c.factories) { f in
-                        Button { navigate(.guestFactory(mindmill: id, factory: f.id, name: f.name)) } label: {
+                        Button { navigate(.guestFactory(mindwheel: id, factory: f.id, name: f.name)) } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "gearshape.2").foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -330,7 +330,7 @@ private func pendingText(_ action: String) -> String {
 /// A factory on someone else's MindWheel: who runs it, its questions and board, and only the controls the owner allows.
 struct GuestFactoryView: View {
     @Environment(AppModel.self) private var app
-    let mindmill: String
+    let mindwheel: String
     let factory: String
     let name: String
     @State private var board: SharedBoard?
@@ -340,7 +340,7 @@ struct GuestFactoryView: View {
 
     var body: some View {
         Group {
-            if let c = app.guests.connection(id: mindmill), let f = c.factory(factory) {
+            if let c = app.guests.connection(id: mindwheel), let f = c.factory(factory) {
                 content(c, f)
             } else {
                 List {
@@ -351,7 +351,7 @@ struct GuestFactoryView: View {
         }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(mindmill)/\(factory)") {
+        .task(id: "\(mindwheel)/\(factory)") {
             while !Task.isCancelled {
                 await loadBoard()
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
@@ -464,7 +464,7 @@ struct GuestFactoryView: View {
     }
 
     private func loadBoard() async {
-        guard let c = app.guests.connection(id: mindmill), let f = c.factory(factory), f.may(.view) else { return }
+        guard let c = app.guests.connection(id: mindwheel), let f = c.factory(factory), f.may(.view) else { return }
         do {
             board = SharedBoard.parse(try await c.run("factory.board", jsonOf(("factory", factory))).data)
             boardError = nil

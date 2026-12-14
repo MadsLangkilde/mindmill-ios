@@ -7,7 +7,7 @@ final class TestingTests: XCTestCase {
     }
 
     func testIPhonesInstallAdHocLinksAndOpenTestFlight() {
-        let link = "itms-services://?action=download-manifest&url=https://mac.tail.ts.net/mindmill/d1/manifest.plist"
+        let link = "itms-services://?action=download-manifest&url=https://mac.tail.ts.net/mindwheel/d1/manifest.plist"
         XCTAssertEqual(d("url", link).action, .installLink(URL(string: link)!))
         XCTAssertEqual(d("testflight").action, .testFlight(URL(string: "itms-beta://")!))
         XCTAssertEqual(d("url", "https://testflight.apple.com/join/abc").action, .testFlight(URL(string: "https://testflight.apple.com/join/abc")!))
@@ -41,11 +41,11 @@ final class TestingTests: XCTestCase {
 
     func testPreviewURLsRoundTripWithTheirQuery() {
         let u = PreviewURL.make(delivery: "d1")
-        XCTAssertEqual(u.absoluteString, "mindmill-preview://d1/index.html")
+        XCTAssertEqual(u.absoluteString, "mindwheel-preview://d1/index.html")
         XCTAssertEqual(PreviewURL.parse(u)?.path, "index.html")
-        let call = URL(string: "mindmill-preview://d1/try?method=GET&path=/x")!
+        let call = URL(string: "mindwheel-preview://d1/try?method=GET&path=/x")!
         XCTAssertEqual(PreviewURL.parse(call)?.path, "try?method=GET&path=/x")
-        XCTAssertEqual(PreviewURL.parse(URL(string: "mindmill-preview://d1/")!)?.path, "index.html")
+        XCTAssertEqual(PreviewURL.parse(URL(string: "mindwheel-preview://d1/")!)?.path, "index.html")
         XCTAssertNil(PreviewURL.parse(URL(string: "https://d1/x")!))
     }
 

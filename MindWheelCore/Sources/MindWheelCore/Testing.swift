@@ -196,9 +196,9 @@ public struct ReviewCard: Equatable, Sendable, Identifiable {
 }
 
 /// Preview pages load in a web view whose every request goes to the Mac with `preview.get`:
-/// `mindmill-preview://<delivery>/<path>?<query>`.
+/// `mindwheel-preview://<delivery>/<path>?<query>`.
 public enum PreviewURL {
-    public static let scheme = "mindmill-preview"
+    public static let scheme = "mindwheel-preview"
 
     public static func make(delivery: String, path: String = "index.html") -> URL {
         URL(string: "\(scheme)://\(delivery)/\(path.hasPrefix("/") ? String(path.dropFirst()) : path)")!

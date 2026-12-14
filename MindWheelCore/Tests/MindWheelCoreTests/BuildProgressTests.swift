@@ -2,7 +2,7 @@ import XCTest
 @testable import MindWheelCore
 
 final class BuildProgressTests: XCTestCase {
-    private let link = "itms-services://?action=download-manifest&url=https://mac.example.ts.net/mindmill/d1/manifest.plist"
+    private let link = "itms-services://?action=download-manifest&url=https://mac.example.ts.net/mindwheel/d1/manifest.plist"
     private lazy var built: Delivery = {
         var d = Delivery(id: "d1", scope: "s", target: "ios", kind: "url", title: "iPhone app", url: link, state: "sent")
         d.platform = "ios"

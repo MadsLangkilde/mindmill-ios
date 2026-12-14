@@ -4,7 +4,7 @@ import Security
 
 /// The paired Macs and their device tokens live in the Keychain, readable only on this device after first unlock.
 final class KeychainStore: SecretStore {
-    private let service = "dk.langkilde.mindmill"
+    private let service = "dk.langkilde.mindwheel"
 
     func read(_ name: String) -> Data? {
         var q = base(name)
@@ -31,6 +31,6 @@ final class KeychainStore: SecretStore {
 
 final class DefaultsStore: PlainStore {
     private let defaults = UserDefaults.standard
-    func string(_ name: String) -> String? { defaults.string(forKey: "mindmill.\(name)") }
-    func set(_ name: String, _ value: String?) { defaults.set(value, forKey: "mindmill.\(name)") }
+    func string(_ name: String) -> String? { defaults.string(forKey: "mindwheel.\(name)") }
+    func set(_ name: String, _ value: String?) { defaults.set(value, forKey: "mindwheel.\(name)") }
 }

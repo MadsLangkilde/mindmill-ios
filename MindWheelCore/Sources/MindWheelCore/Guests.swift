@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Finds MindWheels announced nearby (`_mindmill._tcp`): Bonjour on the phone, a fake in tests.
+/// Finds MindWheels announced nearby (`_mindwheel._tcp`): Bonjour on the phone, a fake in tests.
 @MainActor
 public protocol NearbyBrowser: AnyObject {
     func start(_ found: @escaping @MainActor ([MindWheelLink]) -> Void)
