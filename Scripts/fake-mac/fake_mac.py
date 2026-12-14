@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A pretend Mindmill Mac for trying the iOS app in the simulator: speaks the remote protocol (docs/remote-api.md in
+"""A pretend MindWheel Mac for trying the iOS app in the simulator: speaks the remote protocol (docs/remote-api.md in
 the kb repo) over TLS WebSocket with made-up data. Standard library only.
 
     python3 Scripts/fake-mac/fake_mac.py            # prints the pairing invite (code 123456)
@@ -36,7 +36,7 @@ def ensure_cert():
     if os.path.exists(CERT) and os.path.exists(KEY):
         return
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", KEY, "-out", CERT,
-                    "-days", "365", "-subj", "/CN=Fake Mindmill Mac"], check=True, capture_output=True)
+                    "-days", "365", "-subj", "/CN=Fake MindWheel Mac"], check=True, capture_output=True)
 
 
 def fingerprint():

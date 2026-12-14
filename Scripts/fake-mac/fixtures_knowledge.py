@@ -111,7 +111,7 @@ ACTIONS = [
          {"look_for": {"type": "string"}, "scope": {"type": "string"}}, ["look_for"]),
         ("discussion.status", "Discussions", "write", "Park, reopen or conclude a discussion.",
          {"id": {"type": "string"}, "status": {"type": "string", "enum": ["open", "parked", "concluded"]}, "outcome": {"type": "string"}}, ["id", "status"]),
-        ("people.list", "Projects", "read", "People Mindmill knows: names, emails.", {"query": {"type": "string"}}, []),
+        ("people.list", "Projects", "read", "People MindWheel knows: names, emails.", {"query": {"type": "string"}}, []),
         ("followup.merge", "Follow-ups", "destructive", "Merge one follow-up into another.",
          {"keep": {"type": "string"}, "other": {"type": "string"}}, ["keep", "other"]),
         ("note.add", "Ideas and Research", "write", "Write a note down.",

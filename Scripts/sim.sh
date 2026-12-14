@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Mindmill, installs it on a simulator and opens a screen against the fake Mac, then saves a screenshot.
+# Builds MindWheel, installs it on a simulator and opens a screen against the fake Mac, then saves a screenshot.
 #   Scripts/sim.sh [screen] [mode] [out.png]     e.g. Scripts/sim.sh backlog plan /tmp/backlog.png
 # Start the fake Mac first: python3 Scripts/fake-mac/fake_mac.py
 set -e
@@ -11,11 +11,11 @@ SIM=${SIM:-"iPhone 17 Pro"}
 DD=${DD:-build/DerivedData}
 INVITE_FILE=${INVITE_FILE:-build/fake-invite}
 if [ -z "$SKIP_BUILD" ]; then
-  xcodebuild -project Mindmill.xcodeproj -scheme Mindmill -destination "platform=iOS Simulator,name=$SIM" \
+  xcodebuild -project MindWheel.xcodeproj -scheme MindWheel -destination "platform=iOS Simulator,name=$SIM" \
     -derivedDataPath "$DD" build CODE_SIGNING_ALLOWED=NO -quiet
 fi
 xcrun simctl boot "$SIM" 2>/dev/null || true
-xcrun simctl install "$SIM" "$DD"/Build/Products/Debug-iphonesimulator/Mindmill.app
+xcrun simctl install "$SIM" "$DD"/Build/Products/Debug-iphonesimulator/MindWheel.app
 xcrun simctl terminate "$SIM" dk.langkilde.mindmill 2>/dev/null || true
 INVITE=$(cat "$INVITE_FILE" 2>/dev/null || true)
 SIMCTL_CHILD_MINDMILL_PAIR="$INVITE" SIMCTL_CHILD_MINDMILL_SCREEN="$SCREEN" SIMCTL_CHILD_MINDMILL_MODE="$MODE" \

@@ -8,7 +8,7 @@
 		<string>remote-notification</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Mindmill finds and connects to Mindmill on your Mac, and to other people's Mindmills, on this network and over Tailscale.</string>
+	<string>MindWheel finds and connects to MindWheel on your Mac, and to other people's MindWheels, on this network and over Tailscale.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_mindmill._tcp</string>

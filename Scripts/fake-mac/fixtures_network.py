@@ -1,4 +1,4 @@
-"""Made-up answers for the network: who may join the Mac, people waiting and known, other Mindmills the Mac finds, and
+"""Made-up answers for the network: who may join the Mac, people waiting and known, other MindWheels the Mac finds, and
 who may use a factory. Everything here is invented sample data."""
 import uuid
 

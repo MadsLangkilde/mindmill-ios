@@ -1,0 +1,119 @@
+import XCTest
+@testable import MindWheelCore
+
+final class FactoryBoardTests: XCTestCase {
+    private let board = FactoryBoard.parse(parseJSONObject(#"""
+    {"factory": {"id": "f1", "name": "Pixel", "status": "running", "lanes": {"working": 1, "needsYou": 1, "review": 1, "done": 0}},
+     "summary": "Running: 1 of 3 places in use, 1 waits for you, 1 in review.",
+     "rules": {"openPRs": true, "completePRs": true, "maxParallel": 3, "delivers": "Opens a pull request and completes it once it's approved."},
+     "main": {"branch": "main", "inMain": [], "waiting": [5, 14], "branchOnly": [], "text": "Nothing this factory made is in main yet."},
+     "checked": 1764400000,
+     "lanes": [
+       {"id": "done", "title": "Done", "caption": "Finished: merged, or closed", "count": 0, "cards": [], "empty": "Nothing yet."},
+       {"id": "upNext", "title": "Up next", "caption": "What it takes next", "count": 22, "more": 2,
+        "cards": [{"workItem": 20, "title": "Next one", "kind": "next", "lane": "upNext", "unassigned": true, "strategy": "Pair"}]},
+       {"id": "needsYou", "title": "Needs you", "caption": "Waiting for your answer or OK", "count": 1,
+        "cards": [{"workItem": 7, "title": "Glide", "kind": "task", "lane": "needsYou", "session": "s7", "active": true,
+                   "waits": {"kind": "question", "question": "q1", "text": "Which easing?", "options": ["Ease out", "Linear"]}}]},
+       {"id": "review", "title": "In review", "caption": "Pull request open", "count": 1,
+        "cards": [{"workItem": 14, "title": "Chest", "kind": "task", "lane": "review", "active": false, "outcome": "Resolved",
+                   "landing": {"state": "pullRequest", "title": "PR #17 open", "detail": "Pull request #17 waits to be merged.",
+                               "main": "main", "inMain": false, "branch": "feature/14-chest",
+                               "pr": {"number": 17, "url": "https://github.com/o/r/pull/17", "state": "open", "base": "main"}}},
+                  {"title": "no number: skipped"}]},
+       {"id": "working", "title": "Working", "caption": "Sessions building", "count": 1,
+        "cards": [{"workItem": 9, "title": "Smooth", "kind": "task", "lane": "working", "busy": true, "bug": true,
+                   "landing": {"state": "pullRequest", "title": "PR #16 open", "detail": "x", "main": "main",
+                               "pr": {"number": 16, "state": "open", "base": "feature/1-buttons"}, "after": {"number": 5, "branch": "feature/1-buttons"}}}]}
+     ]}
+    """#)!)
+
+    func testLanesComeInTheMacsOrderWithTheirCards() {
+        XCTAssertEqual(board.lanes.map(\.id), FactoryBoard.laneOrder)
+        XCTAssertEqual(board.name, "Pixel")
+        XCTAssertEqual(board.needsYou, 1)
+        XCTAssertEqual(board.lane("upNext")?.more, 2)
+        XCTAssertEqual(board.lane("review")?.cards.map(\.workItem), [14])
+        XCTAssertEqual(board.delivers, "Opens a pull request and completes it once it's approved.")
+        XCTAssertEqual(board.main.waiting, [5, 14])
+        XCTAssertEqual(board.lane("done")?.empty, "Nothing yet.")
+    }
+
+    func testACardSaysWhyItNeedsYouAndWhereItsCodeIs() throws {
+        let q = try XCTUnwrap(board.card(7)?.waits)
+        XCTAssertEqual(q.kind, "question")
+        XCTAssertEqual(q.question, "q1")
+        XCTAssertEqual(q.options, ["Ease out", "Linear"])
+        XCTAssertEqual(q.title, "The factory asks you")
+        XCTAssertEqual(board.card(7)?.line, "Asks: Which easing?")
+
+        let chest = try XCTUnwrap(board.card(14))
+        XCTAssertFalse(chest.active)
+        let l = try XCTUnwrap(chest.landing)
+        XCTAssertFalse(l.inMain)
+        XCTAssertTrue(l.testOwnVersion)
+        XCTAssertEqual(l.prNumber, 17)
+        XCTAssertEqual(l.prUrl, "https://github.com/o/r/pull/17")
+        XCTAssertEqual(l.branch, "feature/14-chest")
+        XCTAssertEqual(board.card(9)?.landing?.after, 5)
+        XCTAssertNil(board.card(9)?.landing?.prUrl)
+
+        let next = try XCTUnwrap(board.card(20))
+        XCTAssertFalse(next.isTask)
+        XCTAssertTrue(next.unassigned)
+        XCTAssertNil(next.landing)
+    }
+
+    func testABlockedCardSaysItNeedsAnOK() {
+        let b = FactoryBoard.parse(parseJSONObject(#"{"lanes":[{"id":"needsYou","cards":[{"workItem":3,"title":"t","waits":{"kind":"blocked","text":"Bash(rm)"}}]}]}"#)!)
+        XCTAssertEqual(b.card(3)?.line, "It needs your OK")
+        XCTAssertEqual(b.card(3)?.waits?.title, "It needs your OK")
+        XCTAssertEqual(FactoryBoard.parse(parseJSONObject(#"{"lanes":[{"id":"x","cards":[{"workItem":4,"waits":{"text":"Go?"}}]}]}"#)!).card(4)?.waits?.title,
+                       "Its session asks you")
+    }
+
+    func testTheFactoryListSaysWhereItsWorkIs() {
+        let f = Factory.parse(parseJSONObject(#"{"id": "f1", "name": "Pixel", "status": "running", "lanes": {"working": 2, "needsYou": 1}, "mainText": "In main: #3.", "scopes": ["shop-ios", {"id": "shop"}]}"#)!)
+        XCTAssertEqual(f.lanes, ["working": 2, "needsYou": 1])
+        XCTAssertEqual(f.mainText, "In main: #3.")
+        XCTAssertEqual(f.scopes, ["shop-ios", "shop"])
+        let c = FactoryControls.counts(f)
+        XCTAssertEqual(c.needsYou, "1 needs you")
+        XCTAssertEqual(c.others, ["2 working"])
+        let quiet = Factory.parse(parseJSONObject(#"{"id": "f2", "tasks": [{"title": "a"}, {"title": "b"}]}"#)!)
+        XCTAssertNil(FactoryControls.counts(quiet).needsYou)
+        XCTAssertEqual(FactoryControls.counts(quiet).others, ["2 working"])
+    }
+
+    func testOnlyTheFactoriesOfTheProjectAreListed() {
+        let scopes = [
+            Scope(id: "shop", title: "Overview", project: "shop", wide: true), Scope(id: "shop-ios", title: "iOS", project: "shop"),
+            Scope(id: "shop-web", title: "Web", project: "shop"), Scope(id: "blog", title: "Blog", project: "blog", wide: true),
+        ]
+        func f(_ id: String, _ s: [String]) -> Factory {
+            var x = Factory.parse(parseJSONObject(#"{"id": "\#(id)"}"#)!)
+            x.scopes = s
+            return x
+        }
+        let all = [f("ios", ["shop-ios"]), f("web", ["shop-web"]), f("wide", ["shop"]), f("blog", ["blog"]), f("old", [])]
+        XCTAssertEqual(Factory.relevant(all, scope: nil, allScopes: scopes).map(\.id), all.map(\.id))
+        XCTAssertEqual(Factory.relevant(all, scope: "shop-ios", allScopes: scopes).map(\.id), ["ios", "wide", "old"])
+        XCTAssertEqual(Factory.relevant(all, scope: "shop", allScopes: scopes).map(\.id), ["ios", "web", "wide", "old"])
+        XCTAssertEqual(Factory.relevant(all, scope: "blog", allScopes: scopes).map(\.id), ["blog", "old"])
+    }
+
+    func testFiltersAndControlsFollowTheStatus() {
+        var running = Factory.parse(parseJSONObject(#"{"id": "a", "status": "running"}"#)!)
+        let asking = Factory.parse(parseJSONObject(#"{"id": "b", "status": "paused", "questions": [{"id": "q", "text": "?"}]}"#)!)
+        XCTAssertEqual(FactoryControls.filtered([running, asking], "running").map(\.id), ["a"])
+        XCTAssertEqual(FactoryControls.filtered([running, asking], "questions").map(\.id), ["b"])
+        XCTAssertEqual(FactoryControls.filtered([running, asking], nil).count, 2)
+        XCTAssertEqual(FactoryControls.buttons("windingDown").map(\.title), ["Keep Running", "Stop Now"])
+        XCTAssertEqual(FactoryControls.buttons("windingDown").map(\.action), ["factory.start", "factory.stop"])
+        XCTAssertEqual(FactoryControls.buttons("paused").map(\.title), ["Resume", "Stop"])
+        running.status = "never"
+        XCTAssertEqual(FactoryControls.buttons(running.status).map(\.title), ["Start"])
+        XCTAssertEqual(FactoryControls.pendingText("factory.stop"), "Stopping…")
+        XCTAssertTrue(FactoryControls.mergeMessage(pr: 17, main: "main").hasPrefix("I approve pull request #17: merge it into main now"))
+    }
+}

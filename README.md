@@ -1,6 +1,6 @@
-# Mindmill for iPhone and iPad
+# MindWheel for iPhone and iPad
 
-The iOS companion to Mindmill on the Mac, with the same purpose, screens and names as Mindmill for Android. The Mac
+The iOS companion to MindWheel on the Mac, with the same purpose, screens and names as MindWheel for Android. The Mac
 is the server. The phone talks to it over one TLS WebSocket, on the same network or over Tailscale. The contract is
 `docs/remote-api.md` in the kb repo.
 
@@ -9,12 +9,12 @@ is the server. The phone talks to it over one TLS WebSocket, on the same network
 Needs Xcode 26 or later. The app targets iOS 18 or later.
 
 ```sh
-cd MindmillCore && swift test          # the logic: protocol, connection, pairing, models, voice turn-taking
-xcodebuild -project Mindmill.xcodeproj -scheme Mindmill \
+cd MindWheelCore && swift test          # the logic: protocol, connection, pairing, models, voice turn-taking
+xcodebuild -project MindWheel.xcodeproj -scheme MindWheel \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData build CODE_SIGNING_ALLOWED=NO
 ```
 
-To run it on an iPhone, open `Mindmill.xcodeproj`, pick your team under Signing & Capabilities and run it. Push
+To run it on an iPhone, open `MindWheel.xcodeproj`, pick your team under Signing & Capabilities and run it. Push
 needs the Push Notifications capability, which the entitlements file already asks for.
 
 ## Trying it without a Mac
@@ -41,7 +41,7 @@ never asks for, receives or stores an API key or a signing credential.
 
 ## Connection
 
-`ConnectionMachine` (in MindmillCore, tested) decides what the app shows:
+`ConnectionMachine` (in MindWheelCore, tested) decides what the app shows:
 
 - On the first try, a quiet "Connecting to <Mac>…".
 - After a failure, "Retrying in Ns" with Retry now. The backoff is 1, 2, 4, 8, 15 and 30 s.

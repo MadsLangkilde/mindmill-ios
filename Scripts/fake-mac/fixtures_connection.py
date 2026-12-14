@@ -1,18 +1,18 @@
-"""Made-up answers for instances, restarting Mindmill and making folders. Everything here is invented sample data."""
+"""Made-up answers for instances, restarting MindWheel and making folders. Everything here is invented sample data."""
 import sys
 
 from fixtures import Failure
 
 INSTANCES = [
-    {"id": "work", "name": "Work", "path": "~/Mindmill/Work", "exists": True, "projects": 3},
-    {"id": "home", "name": "Home", "path": "~/Mindmill/Home", "exists": True, "projects": 1},
+    {"id": "work", "name": "Work", "path": "~/MindWheel/Work", "exists": True, "projects": 3},
+    {"id": "home", "name": "Home", "path": "~/MindWheel/Home", "exists": True, "projects": 1},
     {"id": "old", "name": "Old client", "path": "~/Archive/Client", "exists": False, "projects": 0},
 ]
 state = {"current": "work", "restarts": 0}
 
 
 def _drop_everyone():
-    """Closes every phone's connection, as Mindmill quitting to restart does."""
+    """Closes every phone's connection, as MindWheel quitting to restart does."""
     server = sys.modules.get("__main__")
     for c in list(getattr(server, "clients", [])):
         try:
