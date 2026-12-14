@@ -185,7 +185,8 @@ struct LinkViewerView: View {
             let info = r.obj("session").map(SessionInfo.parse)
             let busy = r.obj("session").bool("busy") == true
             loaded = Loaded(text: texts[at], answerable: ReplyLinks.answerable(roles: roles, texts: texts, at: at, busy: busy,
-                                                                               leftBehind: info?.questionLeftBehind == true))
+                                                                               leftBehind: info?.questionLeftBehind == true,
+                                                                               asking: info?.asking, features: app.features))
             error = nil
         } catch is CancellationError {
         } catch {

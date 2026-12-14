@@ -484,11 +484,10 @@ public enum ReplyLinks {
         return t.range(of: "^([-*+]|\\d{1,3}[.)])\\s", options: .regularExpression) == nil
     }
 
-    /// Whether the reply at `at` can be answered now: it is the last thing in the session (steps and app notes aside),
-    /// ends with options, and the session neither works nor has left the question behind.
-    public static func answerable(roles: [String], texts: [String], at: Int, busy: Bool, leftBehind: Bool) -> Bool {
-        if busy || leftBehind { return false }
-        guard let last = roles.lastIndex(where: { $0 != "tool" && $0 != "status" }), last == at, roles[at] == "assistant" else { return false }
-        return trailingChoices(texts[at]) != nil
+    /// Whether the reply at `at` of the Mac's items can be answered now, by `QuestionFocus`'s rule.
+    public static func answerable(roles: [String], texts: [String], at: Int, busy: Bool, leftBehind: Bool, asking: Int? = nil,
+                                  features: Set<String> = []) -> Bool {
+        let items = zip(roles, texts).enumerated().map { ChatItem(id: $0.offset, role: $0.element.0, text: $0.element.1) }
+        return QuestionFocus.of(items, busy: busy, leftBehind: leftBehind, asking: asking, features: features).active == at
     }
 }

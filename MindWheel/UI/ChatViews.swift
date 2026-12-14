@@ -160,10 +160,9 @@ struct ChatPane<Header: View>: View {
         let session = log.session
         let busy = log.busy
         let locked = app.sendLock != nil
-        let leftBehind = session?.questionLeftBehind ?? false
-        let waits = session.map { $0.needsYou && !$0.asksArchive && !$0.questionLeftBehind } ?? false
-        let waiting = waits ? ReplyParts.waitingIndex(items, busy: busy).flatMap { $0 == chat.dismissedAt ? nil : $0 } : nil
-        let active = ReplyParts.activeIndex(items, busy: busy, leftBehind: leftBehind).flatMap { $0 == chat.dismissedAt ? nil : $0 }
+        let focus = QuestionFocus.of(items, session: session, busy: busy, features: app.features)
+        let waiting = focus.waiting.flatMap { $0 == chat.dismissedAt ? nil : $0 }
+        let active = focus.active.flatMap { $0 == chat.dismissedAt ? nil : $0 }
         let ask = session?.asks.flatMap { $0 == chat.askSettled || busy ? nil : $0 }
         let lastIsSteps: Bool = { if case .steps = rows.last { return true }; return false }()
         VStack(spacing: 0) {

@@ -110,6 +110,8 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var background: SessionBackground?
     /// It asked to have folders trusted in Claude Code, which `claude --bg` needs: answered with `session.trust`.
     public var trustAsk: TrustAsk?
+    /// The index in its items of the reply whose question waits on the user (Macs with the `asking` feature).
+    public var asking: Int?
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -179,6 +181,7 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.offersArchive = o.bool("offersArchive") == true
         s.background = SessionBackground.parse(o.obj("background"))
         s.trustAsk = TrustAsk.parse(o.obj("trustAsk"))
+        s.asking = o.int("asking").flatMap { $0 >= 0 ? $0 : nil }
         return s
     }
 }
