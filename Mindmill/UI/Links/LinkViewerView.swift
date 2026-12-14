@@ -23,8 +23,7 @@ struct ReplyLinksCard: View {
         switch ReplyPreviews.of(role: "assistant", text: text, previewsId: previewsId, titles: previewTitles) {
         case .slideshow(let id, let titles):
             card {
-                Label(titles.isEmpty ? "Review the options" : titles.count == 1 ? "Review 1 option" : "Review \(titles.count) options",
-                      systemImage: "rectangle.on.rectangle.angled")
+                Label(ChatPreviews.heading(titles.count), systemImage: "rectangle.on.rectangle.angled")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Brand.accent)
                 ForEach(Array(titles.enumerated()), id: \.offset) { _, t in
@@ -96,6 +95,24 @@ struct ReplyLinksCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
             .padding(.trailing, 24)
+    }
+}
+
+/// Opens the Mac's previews of a waiting question (`previews{id, titles}`) in the preview web view, wherever the
+/// question shows outside the transcript.
+struct PreviewsButton: View {
+    @Environment(\.navigate) private var navigate
+    let previews: ChatPreviews
+
+    var body: some View {
+        Button {
+            navigate(.web(title: "Options", url: PreviewURL.make(delivery: previews.id).absoluteString, preview: true))
+        } label: {
+            Label(previews.heading, systemImage: "rectangle.on.rectangle.angled")
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
     }
 }
 

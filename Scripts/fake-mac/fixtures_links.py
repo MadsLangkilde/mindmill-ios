@@ -60,6 +60,9 @@ CHAT = [
     {"role": "user", "text": "Show me a few looks for the checkout button.", "at": "2026-12-09T09:10:00Z"},
     {"role": "assistant", "text": "I drew two looks for the button.\n\n```previews\nRounded | /Users/someone/acme/out/rounded.svg\nFlat | /Users/someone/acme/out/flat.svg\n```",
      "previews": {"id": PREVIEWS, "titles": ["Rounded", "Flat"]}, "at": "2026-12-09T09:11:00Z"},
+    {"role": "user", "text": "Where did you save them?", "at": "2026-12-09T09:11:30Z"},
+    {"role": "assistant", "text": "Both are on the Mac: [Rounded](/Users/someone/acme/out/rounded.svg) and /Users/someone/acme/out/flat.svg.",
+     "previews": {"id": PREVIEWS, "titles": ["Rounded", "Flat"]}, "at": "2026-12-09T09:11:40Z"},
     {"role": "user", "text": "Can you link them so I can compare?", "at": "2026-12-09T09:12:00Z"},
     {"role": "assistant", "text": ASKS, "at": "2026-12-09T09:13:00Z"},
 ]

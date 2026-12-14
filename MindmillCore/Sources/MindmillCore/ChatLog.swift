@@ -69,6 +69,13 @@ public struct ChatPreviews: Equatable, Sendable, Hashable {
         self.titles = titles
     }
 
+    /// What the button that opens them says.
+    public var heading: String { ChatPreviews.heading(titles.count) }
+
+    public static func heading(_ count: Int) -> String {
+        count == 0 ? "Review the options" : count == 1 ? "Review 1 option" : "Review \(count) options"
+    }
+
     public static func parse(_ o: JSONObject?) -> ChatPreviews? {
         guard let id = o.text("id"), !id.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return ChatPreviews(id: id, titles: o.strings("titles").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })

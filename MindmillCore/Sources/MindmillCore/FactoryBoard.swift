@@ -52,25 +52,64 @@ public struct FactoryBoard: Equatable, Sendable {
         public var isTask: Bool { kind == "task" }
 
         /// The line under the title: why it needs the user, else what it does now.
-        public var line: String? {
-            if let w = waits { return w.kind == "blocked" ? w.title : "Asks: \(w.text)" }
-            return now
-        }
+        public var line: String? { waits?.line ?? now }
     }
 
-    /// Why a card needs the user: a factory question, a question its session ended with, or something it was refused.
+    /// Why a card needs the user: a factory question, a question its session ended with, something it was refused,
+    /// or its open pull request to review (`review`, with `pr`). `previews`: what its question shows to look at.
     public struct Waits: Equatable, Sendable {
         public var kind: String
         public var text: String
         public var options: [String]
         public var question: String?
+        public var pr: ReviewPR?
+        public var previews: ChatPreviews?
+
+        public init(kind: String, text: String, options: [String] = [], question: String? = nil, pr: ReviewPR? = nil,
+                    previews: ChatPreviews? = nil) {
+            self.kind = kind
+            self.text = text
+            self.options = options
+            self.question = question
+            self.pr = pr
+            self.previews = previews
+        }
+
+        public var isReview: Bool { kind == FactoryReview.kind }
 
         public var title: String {
             switch kind {
             case "question": return "The factory asks you"
             case "blocked": return "It needs your OK"
+            case FactoryReview.kind: return "It waits for your review"
             default: return "Its session asks you"
             }
+        }
+
+        public var line: String {
+            switch kind {
+            case "blocked": return title
+            case FactoryReview.kind: return text.isEmpty ? title : text
+            default: return "Asks: \(text)"
+            }
+        }
+
+        /// The Mac's previews of what the question shows, to offer beside it; never on a review or a refusal.
+        public var shownPreviews: ChatPreviews? {
+            kind == "blocked" || isReview ? nil : previews
+        }
+    }
+
+    /// The pull request a review wait is about.
+    public struct ReviewPR: Equatable, Sendable {
+        public var number: Int
+        public var url: String?
+        public var title: String
+
+        public init(number: Int, url: String?, title: String) {
+            self.number = number
+            self.url = url
+            self.title = title
         }
     }
 
@@ -117,6 +156,14 @@ public struct FactoryBoard: Equatable, Sendable {
         return s
     }
 
+    static func waits(_ w: JSONObject) -> Waits {
+        let pr = w.obj("pr").flatMap { p in
+            p.int("number").map { ReviewPR(number: $0, url: blankToNil(p.string("url")), title: p.string("title") ?? "") }
+        }
+        return Waits(kind: w.string("kind") ?? "session", text: w.string("text") ?? "", options: w.strings("options"),
+                     question: w.text("question"), pr: pr, previews: ChatPreviews.parse(w.obj("previews")))
+    }
+
     private static func card(_ o: JSONObject) -> Card? {
         guard let id = o.int("workItem") else { return nil }
         return Card(
@@ -127,9 +174,7 @@ public struct FactoryBoard: Equatable, Sendable {
             sessionTitle: o.string("sessionTitle"), helpers: o.int("helpers") ?? 0, questions: o.int("questions") ?? 0,
             unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, queued: o.bool("queued") == true,
             started: o.double("started"),
-            waits: o.obj("waits").map { w in
-                Waits(kind: w.string("kind") ?? "session", text: w.string("text") ?? "", options: w.strings("options"), question: w.text("question"))
-            },
+            waits: o.obj("waits").map(waits),
             landing: o.obj("landing").map(Landing.parse))
     }
 }

@@ -12,6 +12,8 @@ final class FactoryBoardSource {
     private(set) var failure: String?
     /// Queue changes asked for that the board doesn't show yet (work item → queued).
     private(set) var queueing: [Int: Bool] = [:]
+    /// Review decisions on their way, until the board has loaded again (work item → decision).
+    private(set) var reviewing: [Int: FactoryReview.Decision] = [:]
     @ObservationIgnored private let reloads = Reloads()
     @ObservationIgnored private var refreshNext = false
     @ObservationIgnored private let changes = Coalesce(every: 3)
@@ -74,6 +76,17 @@ final class FactoryBoardSource {
         if o?.ok != true { queueing[workItem] = nil }
         await load(app)
     }
+
+    /// Answers a review request: what it is doing shows at once, then the Mac's answer in the notice bar.
+    func review(_ app: AppModel, workItem: Int, decision: FactoryReview.Decision, note: String? = nil) async -> ActionOutcome? {
+        guard let p = FactoryReview.params(factory: id, workItem: workItem, decision: decision, note: note) else { return nil }
+        reviewing[workItem] = decision
+        defer { reviewing[workItem] = nil }
+        let o = await app.runAndReport(FactoryReview.action, p)
+        if let o, o.ok { app.show(o.speech.isEmpty ? "Done." : o.speech) }
+        await load(app)
+        return o
+    }
 }
 
 /// One factory as the Mac shows it: what it does now, what's in main, and its board, as lanes or as one list.
@@ -97,7 +110,7 @@ struct FactoryBoardView: View {
                     HowItWorks(board: b)
                     layoutPicker
                     if asList {
-                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue) }
+                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue, review: review) }
                     } else {
                         lanes(b)
                     }
@@ -126,6 +139,14 @@ struct FactoryBoardView: View {
     private var queue: CardQueue {
         CardQueue(available: app.quickWork, pending: source.queueing) { c, choice in
             Task { await source.queue(app, workItem: c.workItem, remove: choice == .unqueue) }
+        }
+    }
+
+    private var review: CardReview {
+        CardReview(features: app.features, pending: source.reviewing) { c, decision, note in
+            let o = await source.review(app, workItem: c.workItem, decision: decision, note: note)
+            if let o, let s = FactoryReview.session(o) { navigate(.sessionChat(id: s, title: "Review: \(c.title)")) }
+            return o?.ok == true
         }
     }
 
@@ -173,7 +194,7 @@ struct FactoryBoardView: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(b.lanes) { lane in
-                    LaneBody(lane: lane, open: open(b), queue: queue)
+                    LaneBody(lane: lane, open: open(b), queue: queue, review: review)
                         .padding(10)
                         .background(Brand.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                         .containerRelativeFrame(.horizontal) { w, _ in min(276, w - 24) }
@@ -307,10 +328,19 @@ private struct CardQueue {
     let run: (FactoryBoard.Card, FactoryQueue.Choice) -> Void
 }
 
+/// Answering review requests from the board: whether the Mac can, the decisions on their way, and what to do.
+private struct CardReview {
+    let features: Set<String>
+    let pending: [Int: FactoryReview.Decision]
+    /// True when the Mac took it.
+    let run: (FactoryBoard.Card, FactoryReview.Decision, String?) async -> Bool
+}
+
 private struct LaneBody: View {
     let lane: FactoryBoard.Lane
     let open: (FactoryBoard.Card) -> Void
     let queue: CardQueue
+    let review: CardReview
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -324,7 +354,7 @@ private struct LaneBody: View {
             if lane.cards.isEmpty {
                 Text(lane.empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 4)
             }
-            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue) { open(c) } }
+            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue, review: review) { open(c) } }
             if lane.more > 0 { Text(verbatim: "and \(lane.more) more").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -334,6 +364,7 @@ private struct LaneBody: View {
 private struct BoardCard: View {
     let card: FactoryBoard.Card
     let queue: CardQueue
+    let review: CardReview
     let open: () -> Void
 
     var body: some View {
@@ -377,6 +408,10 @@ private struct BoardCard: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("#\(c.workItem) \(c.title)" + (needs ? ", needs you" : "") + (c.queued ? ", queued" : ""))
+            if let w = c.waits, FactoryReview.answerable(w, features: review.features) {
+                ReviewButtons(waits: w, pending: review.pending[c.workItem], compact: true) { await review.run(c, $0, $1) }
+            }
+            if let p = c.waits?.shownPreviews { PreviewsButton(previews: p).controlSize(.small) }
             if let choice { QueueButton(choice: choice, pending: queue.pending[c.workItem]) { queue.run(c, choice) } }
         }
         .padding(10)
@@ -517,7 +552,15 @@ struct FactoryItemView: View {
             if let lane, !lane.caption.isEmpty { Text(lane.caption).font(.footnote).foregroundStyle(.secondary) }
             if busy { ProgressView().progressViewStyle(.linear) }
         }
-        if let w = c.waits {
+        if let w = c.waits, w.isReview {
+            ReviewCard(waits: w, answerable: FactoryReview.answerable(w, features: app.features)) {
+                ReviewButtons(waits: w, pending: source.reviewing[c.workItem]) { decision, note in
+                    let o = await source.review(app, workItem: c.workItem, decision: decision, note: note)
+                    if let o, let s = FactoryReview.session(o) { navigate(.sessionChat(id: s, title: "Review: \(c.title)")) }
+                    return o?.ok == true
+                }
+            }
+        } else if let w = c.waits {
             WaitsCard(waits: w, card: c, busy: busy, lock: w.kind == "question" ? nil : lock,
                       answer: { a in
                           if w.kind == "question", let q = w.question { run("factory.answer", jsonOf(("question", q), ("answer", a))) }
@@ -543,7 +586,7 @@ struct FactoryItemView: View {
                     if let u = l.prUrl.flatMap(URL.init(string:)) {
                         Button { openURL(u) } label: { Text(verbatim: "Open pull request #\(l.prNumber.map(String.init) ?? "")") }
                     }
-                    if l.state == "pullRequest", c.session != nil {
+                    if l.state == "pullRequest", c.session != nil, !FactoryReview.answerable(c.waits, features: app.features) {
                         Button("Tell it to merge") { confirmMerge = true }.buttonStyle(.borderless).disabled(lock != nil || busy)
                     }
                 }
@@ -622,6 +665,7 @@ private struct WaitsCard: View {
         let w = waits
         VStack(alignment: .leading, spacing: 8) {
             Text("Needs you: \(w.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+            if let p = w.shownPreviews { PreviewsButton(previews: p) }
             Text(w.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if w.kind == "blocked" {
                 if let openSession { Button("Open the session", action: openSession).buttonStyle(.borderedProminent) }
@@ -652,5 +696,94 @@ private struct WaitsCard: View {
         .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.5), lineWidth: 1))
         .onChange(of: w.text) { text = "" }
+    }
+}
+
+/// A factory's request to review the pull request it opened: what it says, the pull request, and the buttons that
+/// answer it (none on a Mac without `factoryReview`).
+private struct ReviewCard<Buttons: View>: View {
+    let waits: FactoryBoard.Waits
+    let answerable: Bool
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Needs you: \(waits.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+            if let pr = waits.pr, !pr.title.isEmpty {
+                Text(verbatim: "#\(pr.number) \(pr.title)").font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            }
+            if !waits.text.isEmpty { Text(waits.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+            if answerable { buttons }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.5), lineWidth: 1))
+    }
+}
+
+/// Approve and complete, Ask for changes (a line of text and Send), Review with Claude, Open and Someone else reviews
+/// it. While the Mac hasn't answered, what it is doing shows in their place. `compact`: smaller, for a board card.
+private struct ReviewButtons: View {
+    @Environment(\.openURL) private var openURL
+    let waits: FactoryBoard.Waits
+    let pending: FactoryReview.Decision?
+    var compact = false
+    /// True when the Mac took it.
+    let decide: (FactoryReview.Decision, String?) async -> Bool
+    @State private var asking = false
+    @State private var note = ""
+    @State private var sent: FactoryReview.Decision?
+
+    var body: some View {
+        let shown = pending ?? sent
+        VStack(alignment: .leading, spacing: 8) {
+            if let shown {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(shown.pendingText).font(compact ? .footnote : .subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } else {
+                ButtonRow {
+                    Button(FactoryReview.Decision.approve.title) { run(.approve) }.buttonStyle(.borderedProminent)
+                    Button(FactoryReview.Decision.changes.title) { asking.toggle() }
+                        .tint(asking ? Brand.accent : nil)
+                        .accessibilityAddTraits(asking ? .isSelected : [])
+                    Button(FactoryReview.Decision.claude.title) { run(.claude) }
+                    if let u = waits.pr?.url.flatMap(URL.init(string:)) {
+                        Button { openURL(u) } label: { Label("Open", systemImage: "arrow.up.right.square") }
+                            .accessibilityLabel("Open pull request \(waits.pr.map { String($0.number) } ?? "")")
+                    }
+                    Button(FactoryReview.Decision.others.title) { run(.others) }
+                }
+                .controlSize(compact ? .small : .regular)
+                if asking {
+                    TextField("What should change?", text: $note, axis: .vertical)
+                        .lineLimit(2...6)
+                        .textFieldStyle(.roundedBorder)
+                        .font(compact ? .footnote : .body)
+                    ButtonRow {
+                        Button("Send") { run(.changes) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!FactoryReview.canSend(note: note))
+                        Button("Cancel") { asking = false }
+                    }
+                    .controlSize(compact ? .small : .regular)
+                }
+            }
+        }
+    }
+
+    private func run(_ decision: FactoryReview.Decision) {
+        sent = decision
+        Task {
+            let took = await decide(decision, decision == .changes ? note : nil)
+            if took && decision == .changes {
+                note = ""
+                asking = false
+            }
+            sent = nil
+        }
     }
 }

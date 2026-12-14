@@ -356,6 +356,7 @@ public enum MacFeature {
     public static let dismissQuestion = "dismissQuestion"
     public static let archiveAsk = "archiveAsk"
     public static let quickWork = "quickWork"
+    public static let factoryReview = "factoryReview"
 }
 
 /// What a Mac from before `session.dismissQuestion` is told instead; it settles the question all the same.

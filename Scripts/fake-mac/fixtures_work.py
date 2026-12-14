@@ -112,6 +112,8 @@ def _card(wid, title, lane, kind="task", **extra):
 
 
 QUEUED = {("f1", 4233)}
+# Pull requests f1 opened that wait for the user's review: work item → state (waiting/approved/others).
+REVIEWS = {4205: "waiting"}
 CREATED = []
 NEXT_ITEM = [4300]
 
@@ -139,16 +141,35 @@ def _board(f):
                        landing=_landing("pushed", "Pushed, no pull request", "feature/4211-apple-pay is pushed; there's no pull request yet.",
                                         "feature/4211-apple-pay")),
                  _card(4220, "Remove the old payment SDK", "needsYou", session="b6", active=True,
-                       waits={"kind": "blocked", "text": "It wants to run: rm -rf Vendor/OldPay"})]
+                       waits={"kind": "blocked", "text": "It wants to run: rm -rf Vendor/OldPay"}),
+                 _card(4224, "New look for the checkout button", "needsYou", session="lk1", sessionTitle="#4224 Button looks", active=True,
+                       waits={"kind": "session", "text": "I drew two looks for the button. Which one?", "options": ["Rounded", "Flat"],
+                              "previews": {"id": "pv-buttons", "titles": ["Rounded", "Flat"]}})]
+        pr318 = _landing("pullRequest", "PR #318 open", "Pull request #318 waits for your review before it goes into main.",
+                         "feature/4205-gift-cards", pr=318)
+        if REVIEWS[4205] == "waiting":
+            needs.append(_card(4205, "Gift cards at checkout", "needsYou", session="b7", sessionTitle="#4205 Gift cards", active=False,
+                               outcome="Resolved", now="Pull request #318 waits for your review.", landing=pr318,
+                               waits={"kind": "review", "text": "Pull request !318 waits for your review.",
+                                      "options": ["Approve and complete", "Ask for changes", "Review it with Claude", "Someone else reviews it"],
+                                      "pr": {"number": 318, "url": "https://example.com/acme/pulls/318", "title": "Gift cards at checkout"}}))
         review = [_card(4201, "Show delivery time on the order page", "review", session="b4", sessionTitle="#4201 Delivery time", active=False,
                         outcome="Resolved", now="Pull request #317 waits for a review.",
                         landing=_landing("pullRequest", "PR #317 open", "Pull request #317 waits to be merged into main.",
                                          "feature/4201-delivery-time", pr=317))]
+        if REVIEWS[4205] == "others":
+            review.append(_card(4205, "Gift cards at checkout", "review", session="b7", active=False, outcome="Resolved",
+                                now="Someone else reviews pull request #318.", landing=pr318))
         done = [_card(4190, "Fix crash on empty search", "done", bug=True, active=False, outcome="Closed",
                       landing=_landing("main", "In main", "Merged into main with pull request #310.")),
+                _card(4176, "Faster product images", "done", active=False, outcome="Merged into main", now="Merged into main",
+                      landing=_landing("main", "In main", "Merged into main with pull request #312.")),
                 _card(4185, "Dark mode for receipts", "done", active=False, landing=_landing("main", "In main", "Merged into main.")),
                 _card(4170, "Bigger tap targets in the tab bar", "done", active=False, landing=_landing("main", "In main", "Merged into main."))]
-        main = {"branch": "main", "inMain": [4170, 4185, 4190], "waiting": [4201], "branchOnly": [4198, 4211],
+        if REVIEWS[4205] == "approved":
+            done.insert(0, _card(4205, "Gift cards at checkout", "done", active=False, outcome="Merged into main", now="Merged into main",
+                                 landing=_landing("main", "In main", "Merged into main with pull request #318.")))
+        main = {"branch": "main", "inMain": [4170, 4176, 4185, 4190], "waiting": [4201], "branchOnly": [4198, 4211],
                 "text": "3 of this factory's items are in main. #4201 waits to be merged; #4198 and #4211 are only on their branches."}
         summary = f"{f['status'].capitalize()}: 2 of {f['maxParallel'] + 1} places in use, 2 wait for you, 1 in review."
     else:
@@ -314,6 +335,8 @@ def run_action(name, p):
         for i in items:
             QUEUED.add((f["id"], i))
         return {"status": "done", "speech": f"{f['name']} takes #{', #'.join(map(str, items))} first.", "data": {}}
+    if name == "factory.review":
+        return _review(p)
     if name == "factory.item.skip":
         return {"status": "done", "speech": f"It skips {p.get('work_item')} this run.", "data": {}}
     if name == "prs.list":
@@ -366,3 +389,30 @@ def run_action(name, p):
         if not p.get("_confirmed"):
             return {"status": "needs_confirmation", "speech": "Delete the goal?", "token": "tok-goal.delete"}
     return None
+
+
+def _review(p):
+    import fixtures as F
+    item = int(p.get("work_item") or 0)
+    if REVIEWS.get(item) != "waiting":
+        return {"status": "failed", "speech": f"#{item} has no open pull request."}
+    decision = p.get("decision")
+    if decision == "approve":
+        REVIEWS[item] = "approved"
+        return {"status": "done", "speech": f"Approved !318; it completes as soon as its checks pass, and #{item} moves to Done.", "data": {}}
+    if decision == "changes":
+        note = (p.get("note") or "").strip()
+        if not note:
+            return {"status": "failed", "speech": "What should change?"}
+        F.CHATS.setdefault("b7", []).append({"role": "user", "text": f"The user reviewed your pull request !318 and asks for changes: {note}"})
+        return {"status": "done", "speech": f"Sent your changes to #{item}'s session.", "data": {}}
+    if decision == "claude":
+        if not any(s["id"] == "rv1" for s in F.SESSIONS):
+            F.SESSIONS.append({"id": "rv1", "title": "Review PR 318: Gift cards at checkout", "space": "build", "role": "solo",
+                               "scope": "acme-ios", "state": "working", "busy": True, "updated": F.NOW, "count": 1})
+            F.CHATS["rv1"] = [{"role": "user", "text": "Review pull request 318. Ask me before posting any comment or vote."}]
+        return {"status": "done", "speech": "Started reviewing pull request 318.", "data": {"session": "rv1"}}
+    if decision == "others":
+        REVIEWS[item] = "others"
+        return {"status": "done", "speech": f"#{item} waits for someone else's review; it moves to Done once merged.", "data": {}}
+    return {"status": "failed", "speech": "approve, changes, claude or others?"}

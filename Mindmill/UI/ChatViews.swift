@@ -276,16 +276,14 @@ struct ChatPane<Header: View>: View {
                 DismissedQuestion(text: item.text)
             } else if item.role == "assistant" {
                 let answerable = index == active
+                let above = ReplyPreviews.of(role: item.role, text: item.text, previewsId: item.previews?.id,
+                                             titles: item.previews?.titles ?? [])?.showsAbove == true
                 VStack(alignment: .leading, spacing: 6) {
+                    if above { replyLinks(index, item, answerable: answerable) }
                     AssistantMessage(session: chat.id ?? "", index: index, item: item,
                                      answer: answerable ? { send($0) } : nil,
                                      dismiss: index == waiting ? { dismissQuestion(at: index, ask: nil) } : nil)
-                    if let id = chat.id {
-                        ReplyLinksCard(session: id, reply: index, text: item.text, previewsId: item.previews?.id,
-                                       previewTitles: item.previews?.titles ?? [],
-                                       options: ReplyParts.trailing(item.text)?.options.map(\.label) ?? [],
-                                       canChoose: answerable, choose: { send($0) })
-                    }
+                    if !above { replyLinks(index, item, answerable: answerable) }
                 }
             } else if item.role == "user" {
                 UserMessage(item: item, resend: resend, discard: { chat.discard(key: $0) })
@@ -297,6 +295,16 @@ struct ChatPane<Header: View>: View {
             } else {
                 Text(item.text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func replyLinks(_ index: Int, _ item: ChatItem, answerable: Bool) -> some View {
+        if let id = chat.id {
+            ReplyLinksCard(session: id, reply: index, text: item.text, previewsId: item.previews?.id,
+                           previewTitles: item.previews?.titles ?? [],
+                           options: ReplyParts.trailing(item.text)?.options.map(\.label) ?? [],
+                           canChoose: answerable, choose: { send($0) })
         }
     }
 

@@ -294,7 +294,13 @@ public struct SharedBoard: Equatable, Sendable {
             let cards: [Card] = l.objects("cards").compactMap { c in
                 guard let n = c.int("workItem") else { return nil }
                 let waits = c.obj("waits")
-                let line = waits.map { w in w.string("kind") == "blocked" ? (w.string("title") ?? w.string("text") ?? "") : "Asks: \(w.string("text") ?? "")" } ?? c.string("now")
+                let line = waits.map { w -> String in
+                    switch w.string("kind") {
+                    case "blocked": return w.string("title") ?? w.string("text") ?? ""
+                    case FactoryReview.kind: return w.string("text") ?? ""
+                    default: return "Asks: \(w.string("text") ?? "")"
+                    }
+                } ?? c.string("now")
                 return Card(workItem: n, title: c.string("title") ?? "", bug: c.bool("bug") == true, busy: c.bool("busy") == true,
                             line: line.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }, needsYou: waits != nil,
                             landing: c.obj("landing").string("title").flatMap { $0.isEmpty ? nil : $0 })

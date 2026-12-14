@@ -47,6 +47,13 @@ public enum ReplyPreviews: Equatable, Sendable {
     /// it can't fetch. `macTooOld`: the reply has a ```previews block, so the Mac's Mindmill is too old to serve them.
     case links(links: [ReplyLink], files: [MacFile], macTooOld: Bool)
 
+    /// The Mac's slideshow goes above the reply: its text may still show the links it was made from. What the phone
+    /// gathers itself goes below.
+    public var showsAbove: Bool {
+        if case .slideshow = self { return true }
+        return false
+    }
+
     /// The Mac's slideshow when the item carries `previews` (whether or not the reply also has choices, and on older
     /// replies too); without it, the links the reply has and the files on the Mac it names. Nil for everything else.
     public static func of(role: String, text: String, previewsId: String? = nil, titles: [String] = []) -> ReplyPreviews? {

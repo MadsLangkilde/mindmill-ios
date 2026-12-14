@@ -268,6 +268,9 @@ final class AppModel {
     /// Whether this Mac makes tasks without a session (`work.create`, `factory.queue`).
     var quickWork: Bool { QuickWork.available(connection.lastHello?.features ?? []) }
 
+    /// What this Mac can do that older ones couldn't (`hello` `features`).
+    var features: Set<String> { connection.lastHello?.features ?? [] }
+
     // MARK: Calls
 
     /// A request to the Mac that waits a little for the connection when it is between tries, then fails with a

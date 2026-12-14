@@ -145,7 +145,7 @@ def answer(method, p):
         return {"name": "Fake Mac", "version": 3, "brain": "Claude", "scope": scope["current"], "scopes": SCOPES,
                 "sections": ["notes", "inbox", "decisions", "meetings", "discussions", "ideas", "research", "facts", "followups", "references", "backlog"],
                 "instance": {"id": "work", "name": "Work"}, "launcher": {"port": 7880},
-                "features": ["liveVoiceTranscript", "queue", "senders", "testStop", "restart", "dismissQuestion", "archiveAsk", "quickWork"],
+                "features": ["liveVoiceTranscript", "queue", "senders", "testStop", "restart", "dismissQuestion", "archiveAsk", "quickWork", "factoryReview"],
                 "owner": {"name": "Robin Example", "email": "robin@example.com", "words": "maple river lantern copper"},
                 "you": {"owner": True}}, []
     if method == "usage.get":

@@ -46,7 +46,7 @@ enum DebugRoutes {
         case "instances": return .instances
         case "pair": return .pairMac
         case "pairfound": return .pairFound(name: arg ?? "Studio", hosts: ["100.64.0.9"], port: 7878, fingerprint: String(repeating: "ab", count: 32))
-        case "links": return .linkViewer(session: arg ?? "lk1", reply: 3)
+        case "links": return .linkViewer(session: arg ?? "lk1", reply: 5)
         case "options": return .web(title: "Options", url: PreviewURL.make(delivery: arg ?? "pv-buttons").absoluteString, preview: true)
         case "linkchat": return .sessionChat(id: arg ?? "lk1", title: "Button looks")
         case "buildlog": return .buildLog(delivery: arg ?? "d1", title: "Build")
