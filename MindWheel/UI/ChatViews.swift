@@ -17,6 +17,8 @@ final class ChatModel {
     var archiveAnswered = false
     /// A `session.trust` answer is on its way.
     var trustAnswering = false
+    /// A `session.retry` is on its way.
+    var retrying = false
     @ObservationIgnored private var fetching = false
     @ObservationIgnored private var again = false
 
@@ -31,6 +33,7 @@ final class ChatModel {
         askSettled = nil
         archiveAnswered = false
         trustAnswering = false
+        retrying = false
     }
 
     func fetch(_ app: AppModel) async {
@@ -112,8 +115,9 @@ final class SessionChats {
 }
 
 /// The messages of a session and a box to answer in. Claude's steps fold into a line between messages; the reply
-/// the session waits on gets its options as buttons and a cross that dismisses the question. Below the messages, in
-/// the layout: a refused tool, a question put to the overview, how many messages wait, live chat, and the box.
+/// the session waits on gets its options as buttons and a cross that dismisses the question. Above the messages, where
+/// the session is in its work. Below them, in the layout: a refused tool, a question put to the overview, how many
+/// messages wait, live chat, and the box.
 struct ChatPane<Header: View>: View {
     @Environment(AppModel.self) private var app
     let chat: ChatModel
@@ -165,8 +169,10 @@ struct ChatPane<Header: View>: View {
         let active = focus.active.flatMap { $0 == chat.dismissedAt ? nil : $0 }
         let ask = session?.asks.flatMap { $0 == chat.askSettled || busy ? nil : $0 }
         let lastIsSteps: Bool = { if case .steps = rows.last { return true }; return false }()
+        let retry = SessionRetry.of(items, session: session, busy: busy)
         VStack(spacing: 0) {
             if session?.incognito == true { IncognitoLine() }
+            if let p = session?.progress, session?.role != "overseer" { SessionProgressLine(progress: p, busy: busy) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -179,7 +185,8 @@ struct ChatPane<Header: View>: View {
                             ListEmptyState(text: empty, systemImage: "bubble.left")
                         }
                         ForEach(rows) { row in
-                            rowView(row, last: row == rows.last, busy: busy, active: locked ? nil : active, waiting: locked ? nil : waiting)
+                            rowView(row, last: row == rows.last, busy: busy, active: locked ? nil : active, waiting: locked ? nil : waiting,
+                                    retry: retry)
                         }
                         if !log.suggestions.isEmpty {
                             SuggestionCards(suggestions: log.suggestions) { await chat.fetch(app) }
@@ -261,7 +268,7 @@ struct ChatPane<Header: View>: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: ChatRow, last: Bool, busy: Bool, active: Int?, waiting: Int?) -> some View {
+    private func rowView(_ row: ChatRow, last: Bool, busy: Bool, active: Int?, waiting: Int?, retry: SessionRetry?) -> some View {
         switch row {
         case .steps(_, let steps):
             StepsRow(items: steps, running: busy && last, open: Binding(get: { openSteps.contains(row.id) },
@@ -289,8 +296,11 @@ struct ChatPane<Header: View>: View {
             } else if item.role == "limit" {
                 LimitLine(text: item.text)
             } else if item.role == "error" {
-                Label(item.text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Brand.needsYou)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(item.text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Brand.needsYou)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let retry, retry.index == index { RetryUnderError(retrying: chat.retrying, retry: retrySession) }
+                }
             } else {
                 Text(item.text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -372,6 +382,22 @@ struct ChatPane<Header: View>: View {
         }
     }
 
+    private func retrySession() {
+        guard let id = chat.id, !chat.retrying else { return }
+        chat.retrying = true
+        Task {
+            defer { chat.retrying = false }
+            do {
+                _ = try await app.call("session.retry", jsonOf(("id", id)))
+                await chat.fetch(app)
+            } catch let e as RemoteError where e.isUnknownMethod {
+                app.problem("Update MindWheel on the Mac to try again from here.")
+            } catch {
+                app.problem(error)
+            }
+        }
+    }
+
     /// A Mac from before dismissing is told in words instead, which settles the question all the same.
     private func dismissQuestion(at index: Int?, ask: SessionAsk?) {
         guard let id = chat.id else { return }
@@ -397,6 +423,24 @@ struct ChatPane<Header: View>: View {
 extension ChatPane where Header == EmptyView {
     init(chat: ChatModel, placeholder: String = "Message", empty: String = "No messages yet.") {
         self.init(chat: chat, placeholder: placeholder, empty: empty) { _ in EmptyView() }
+    }
+}
+
+/// Under a session's last error: Try Again, which shows it is on its way at once.
+struct RetryUnderError: View {
+    let retrying: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        Button(action: retry) {
+            HStack(spacing: 6) {
+                if retrying { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                Text("Try Again")
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(retrying)
     }
 }
 

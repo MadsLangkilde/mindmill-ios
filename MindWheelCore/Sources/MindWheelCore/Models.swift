@@ -112,6 +112,12 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var trustAsk: TrustAsk?
     /// The index in its items of the reply whose question waits on the user (Macs with the `asking` feature).
     public var asking: Int?
+    /// Where it is in its work (Macs with the `progress` feature).
+    public var progress: SessionProgress?
+    /// Its turn failed because Claude couldn't be reached; it carries on by itself once Claude answers again.
+    public var connectionLost: Bool = false
+    /// Its last error can be tried again with `session.retry`.
+    public var canRetry: Bool = false
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -182,6 +188,9 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.background = SessionBackground.parse(o.obj("background"))
         s.trustAsk = TrustAsk.parse(o.obj("trustAsk"))
         s.asking = o.int("asking").flatMap { $0 >= 0 ? $0 : nil }
+        s.progress = SessionProgress.parse(o.obj("progress"))
+        s.connectionLost = o.bool("connectionLost") == true
+        s.canRetry = o.bool("canRetry") == true
         return s
     }
 }
