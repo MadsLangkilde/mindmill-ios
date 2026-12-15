@@ -28,6 +28,63 @@ public enum ReplyPart: Equatable, Sendable {
     /// A ```capture block: pages Claude can't open, one URL per line, for the user to open on the phone and share
     /// (`session.capture`).
     case capture([String])
+    /// A ```meters block: amounts against a whole, drawn as bars (`Label | 42% | detail`, or `3/10`).
+    case meters([Meter])
+}
+
+/// One bar of a ```meters block: `fraction` from 0 to 1, `amount` as written. The Mac's `Meter` in KBCore.
+public struct Meter: Equatable, Sendable {
+    public var label: String
+    public var fraction: Double
+    public var amount: String
+    public var detail: String?
+
+    public init(label: String, fraction: Double, amount: String, detail: String? = nil) {
+        self.label = label
+        self.fraction = fraction
+        self.amount = amount
+        self.detail = detail
+    }
+
+    /// `label | amount | detail`; the amount a percentage or `part/whole` (numbers may end in k, m or b).
+    public static func parse(_ line: String) -> Meter? {
+        let cells = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard cells.count >= 2, !cells[0].isEmpty, let f = fraction(of: cells[1]) else { return nil }
+        let detail = cells.dropFirst(2).joined(separator: " | ").trimmingCharacters(in: .whitespaces)
+        return Meter(label: cells[0], fraction: f, amount: cells[1], detail: detail.isEmpty ? nil : detail)
+    }
+
+    public static func fraction(of amount: String) -> Double? {
+        let t = amount.trimmingCharacters(in: .whitespaces)
+        if t.hasSuffix("%"), let v = Double(t.dropLast().trimmingCharacters(in: .whitespaces)) { return min(max(v / 100, 0), 1) }
+        let parts = t.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2, let a = number(parts[0]), let b = number(parts[1]), b > 0 else { return nil }
+        return min(max(a / b, 0), 1)
+    }
+
+    static func number(_ s: String) -> Double? {
+        var t = s.lowercased().replacingOccurrences(of: ",", with: "")
+        var scale = 1.0
+        if let last = t.last, let m = ["k": 1e3, "m": 1e6, "b": 1e9][String(last)] {
+            scale = m
+            t.removeLast()
+        }
+        return Double(t).map { $0 * scale }
+    }
+}
+
+/// A message that starts with a slash command (`/usage`, `/mindwheel:calendar now`): the command and the rest. A path
+/// such as `/Users/me` is not one.
+public enum SlashCommand {
+    public static func leading(_ text: String) -> (command: String, rest: String)? {
+        guard text.hasPrefix("/") else { return nil }
+        let token = text.prefix { !$0.isWhitespace }
+        let name = token.dropFirst()
+        guard let first = name.first, first.isLetter || first.isNumber,
+              name.allSatisfy({ $0.isLetter || $0.isNumber || "-_:.".contains($0) }),
+              !name.hasSuffix(":"), !name.hasSuffix(".") else { return nil }
+        return (String(token), String(text.dropFirst(token.count)))
+    }
 }
 
 /// Claude asks the user with a fenced ```choices block, one option per line, the recommended one first and marked
@@ -62,6 +119,12 @@ public enum ReplyParts {
                 if !options.isEmpty {
                     flush()
                     parts.append(.choices(ReplyChoices(multi: kind == "choices" && words.contains("multi"), options: options, strategies: kind != "choices")))
+                }
+            } else if kind == "meters" || kind == "meter" {
+                let meters = body.compactMap(Meter.parse)
+                if !meters.isEmpty {
+                    flush()
+                    parts.append(.meters(meters))
                 }
             } else if kind == "capture" {
                 let urls = body.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.lowercased().hasPrefix("http") }
@@ -119,6 +182,7 @@ public enum ReplyParts {
             case .text(let t): return t.trimmingCharacters(in: .whitespacesAndNewlines)
             case .choices(let c): return c.options.map { "• " + $0.label }.joined(separator: "\n")
             case .capture(let urls): return urls.joined(separator: "\n")
+            case .meters(let meters): return meters.map { "\($0.label): \($0.amount)" }.joined(separator: "\n")
             }
         }
         .joined(separator: "\n")

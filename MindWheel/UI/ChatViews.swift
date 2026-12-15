@@ -463,6 +463,7 @@ struct MessageRow: View {
                             MarkdownWithDiagrams(markdown: t, title: "Diagram").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         case .choices(let c): ChoiceList(choices: c)
                         case .capture(let urls): CaptureLinks(urls: urls)
+                        case .meters(let meters): MetersCard(meters: meters)
                         }
                     }
                 }
@@ -543,9 +544,10 @@ struct Composer: View {
                 }
             }
         }
-        // A skill can appear in a repository at any time: each new slash shows the list there is and asks again.
+        // Read once when the box shows, so the first `/` lists them at once. A skill can appear in a repository at
+        // any time: each new slash shows the list there is and asks again.
         .task(id: "\(query != nil)#\(skillsTick)") {
-            guard query != nil, let slash else { return }
+            guard let slash, query != nil || skills == nil else { return }
             let scope = slash.scope ?? (slash.session == nil ? app.currentScope : nil)
             if let r = try? await app.call("skills.list", jsonOf(("session", slash.session), ("scope", scope))) {
                 skills = SkillInfo.list(r)
@@ -562,7 +564,10 @@ struct Composer: View {
                     Button { draft = SlashSkills.insert(s) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
-                                Text(verbatim: s.command).font(.subheadline.monospaced()).foregroundStyle(.primary)
+                                Text(verbatim: s.command).font(.subheadline.monospaced().weight(.medium)).foregroundStyle(Brand.accent)
+                                if let hint = s.argumentHint, hint.count <= 40 {
+                                    Text(verbatim: hint).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                                }
                                 Spacer(minLength: 8)
                                 Text(s.sourceLabel).font(.caption2).foregroundStyle(.secondary)
                             }

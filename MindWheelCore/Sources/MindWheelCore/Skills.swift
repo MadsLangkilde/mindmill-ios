@@ -17,11 +17,14 @@ public struct SkillInfo: Equatable, Sendable, Hashable, Identifiable {
     public var location: String?
     public var scope: String?
     public var editable: Bool
+    /// What goes after the command (`[on|off]`), when it takes something.
+    public var argumentHint: String?
 
     public var id: String { command }
 
     public init(name: String, command: String, description: String = "", source: String = "", plugin: String? = nil,
-                location: String? = nil, scope: String? = nil, editable: Bool = false) {
+                location: String? = nil, scope: String? = nil, editable: Bool = false, argumentHint: String? = nil) {
+        self.argumentHint = argumentHint
         self.name = name
         self.command = command
         self.description = description
@@ -55,7 +58,8 @@ public struct SkillInfo: Equatable, Sendable, Hashable, Identifiable {
         return SkillInfo(name: name ?? String(command.drop { $0 == "/" }), command: command.hasPrefix("/") ? command : "/\(command)",
                          description: (o.string("description") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                          source: o.string("source") ?? "", plugin: nonBlank(o.string("plugin")), location: nonBlank(o.string("location")),
-                         scope: nonBlank(o.string("scope")), editable: o.bool("editable") == true)
+                         scope: nonBlank(o.string("scope")), editable: o.bool("editable") == true,
+                         argumentHint: nonBlank(o.string("argumentHint")))
     }
 
     public static func list(_ o: JSONObject?) -> [SkillInfo] {
@@ -72,8 +76,10 @@ public enum SlashSkills {
         return String(text.dropFirst())
     }
 
-    /// Exact matches first, then those that start with it (the command, or the part after `plugin:`), then those that
-    /// contain it, each group shortest first. An empty query lists them all as given.
+    /// Exact matches first, then those that start with it (the command, or the part after `plugin:`), then those with
+    /// a word that does (`rev` finds `code-review`), then those that contain it, then those with its letters in order
+    /// (`cmpt` finds `compact`), then those whose description contains it; each group shortest first. An empty query
+    /// lists them all as given. The Mac's `SkillCatalog.matches`.
     public static func matches(_ skills: [SkillInfo], _ query: String) -> [SkillInfo] {
         var q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if q.hasPrefix("/") { q.removeFirst() }
@@ -81,7 +87,10 @@ public enum SlashSkills {
         func rank(_ s: SkillInfo) -> Int? {
             if s.bare == q || s.tail == q { return 0 }
             if s.bare.hasPrefix(q) || s.tail.hasPrefix(q) { return 1 }
-            if s.bare.contains(q) { return 2 }
+            if s.tail.split(whereSeparator: { "-_:.".contains($0) }).contains(where: { $0.hasPrefix(q) }) { return 2 }
+            if s.bare.contains(q) { return 3 }
+            if q.count >= 3, inOrder(q, in: s.tail) { return 4 }
+            if q.count >= 3, s.description.lowercased().contains(q) { return 5 }
             return nil
         }
         return skills.compactMap { s in rank(s).map { ($0, s) } }
@@ -91,6 +100,15 @@ public enum SlashSkills {
                 return a.1.bare < b.1.bare
             }
             .map(\.1)
+    }
+
+    static func inOrder(_ query: String, in text: String) -> Bool {
+        var rest = Substring(text)
+        for ch in query {
+            guard let i = rest.firstIndex(of: ch) else { return false }
+            rest = rest[rest.index(after: i)...]
+        }
+        return true
     }
 
     /// What picking `skill` puts in the message box.

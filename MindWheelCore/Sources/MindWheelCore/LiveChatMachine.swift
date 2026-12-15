@@ -104,6 +104,7 @@ public enum SpokenText {
             case .text(let t): said.append(prose(t))
             case .choices(let c): said.append(options(c.options.map(\.label), language: language))
             case .capture: break
+            case .meters(let meters): said.append(meters.map { "\($0.label): \($0.amount)" }.joined(separator: ". "))
             }
         }
         let text = said.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: " ")

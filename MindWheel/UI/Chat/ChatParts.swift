@@ -38,6 +38,8 @@ struct AssistantMessage: View {
                     } else {
                         ForEach(urls, id: \.self) { CaptureButton(session: session, url: $0) }
                     }
+                case .meters(let meters):
+                    MetersCard(meters: meters)
                 }
             }
             if parts.isEmpty, let dismiss { HStack { Spacer(); DismissButton(action: dismiss) } }
@@ -138,7 +140,7 @@ struct UserMessage: View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack {
                 Spacer(minLength: 40)
-                Text(item.text)
+                Text(CommandMark.text(item.text))
                     .padding(10)
                     .background(Brand.accent.opacity(item.pending ? 0.08 : 0.15), in: RoundedRectangle(cornerRadius: 14))
                     .textSelection(.enabled)
