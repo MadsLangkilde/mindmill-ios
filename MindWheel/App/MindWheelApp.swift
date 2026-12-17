@@ -7,6 +7,8 @@ struct MindWheelApp: App {
     @State private var app = AppModel()
     @Environment(\.scenePhase) private var phase
 
+    init() { Typeface.styleBars() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -22,6 +24,7 @@ struct MindWheelApp: App {
         }
         .onChange(of: phase) { _, p in
             if p == .active { app.onForeground() }
+            if p == .background { app.onBackground() }
             if p == .active { app.guestsShown() } else if p == .background { app.guestsHidden() }
         }
     }

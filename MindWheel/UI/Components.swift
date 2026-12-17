@@ -85,9 +85,10 @@ struct Chip: View {
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(color)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .padding(.vertical, 3)
-        .background(color.opacity(0.12), in: Capsule())
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay { Capsule().strokeBorder(color.opacity(0.45), lineWidth: 1) }
     }
 }
 
@@ -140,10 +141,12 @@ enum Load<T> {
     var value: T? { if case .loaded(let v) = self { return v }; return nil }
 }
 
-/// Loads something from the Mac, again on `index.changed`, when `trigger` changes and on pull to refresh, and shows
-/// a placeholder, the content, or the failure with Retry. Everything is top-aligned. A place on screen (where
-/// `Loading` is written, and its `key`) starts from what it showed last, while it loads again. Reloads asked for while
-/// one runs wait for it and then run once, so a stream of changes (a session talking live) never keeps it from loading.
+/// Loads something from the Mac, again on `index.changed`, when `trigger` changes and on pull to refresh. It shows
+/// what it had at once: what this place on screen showed last, else what the response cache has (also after a cold
+/// start), and refreshes quietly behind it with a thin hairline under the top bar; the new answer replaces it in
+/// place. Only with nothing at all does it show a placeholder. Everything is top-aligned. While the Mac can't be
+/// reached the overlay says so: nothing here changes for it. Reloads asked for while one runs wait for it and then
+/// run once, so a stream of changes (a session talking live) never keeps it from loading.
 struct Loading<T, Content: View>: View {
     @Environment(AppModel.self) private var app
     let key: String
@@ -155,12 +158,16 @@ struct Loading<T, Content: View>: View {
     @State private var valueKey: String?
     @State private var failure: String?
     @State private var reloads = Reloads()
+    @State private var from = "memory"
+    @State private var refreshing = false
+    var perf: String?
 
-    init(key: String = "", trigger: AnyHashable = 0, fileID: String = #fileID, line: Int = #line,
+    init(key: String = "", trigger: AnyHashable = 0, perf: String? = nil, fileID: String = #fileID, line: Int = #line,
          load: @escaping @MainActor () async throws -> T,
          @ViewBuilder content: @escaping (T, @escaping () async -> Void) -> Content) {
         self.key = key
         self.trigger = trigger
+        self.perf = perf
         site = "\(fileID):\(line)"
         self.load = load
         self.content = content
@@ -169,10 +176,11 @@ struct Loading<T, Content: View>: View {
     private var cacheKey: String { "\(site)|\(key)" }
 
     var body: some View {
-        let shown: T? = valueKey == key ? value : (app.lastLoaded[cacheKey] as? T) ?? value
+        let shown: T? = valueKey == key ? value : (app.lastLoaded[cacheKey] as? T) ?? (valueKey == nil ? value : nil)
         Group {
             if let shown {
                 content(shown, reload)
+                    .onAppear { if let perf { PerfLog.content(perf, from: from) } }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if let failure {
                             ErrorRetry(message: failure) { Task { await reload() } }
@@ -180,38 +188,80 @@ struct Loading<T, Content: View>: View {
                                 .background(.bar)
                         }
                     }
+                    .overlay(alignment: .top) { if refreshing { Hairline() } }
+                    .fadingEdges()
             } else if let failure {
                 List { ErrorRetry(message: failure) { Task { await reload() } } }
             } else {
                 List {
                     ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Loading a title here").font(.headline)
-                            Text("And a line under it that says more").font(.subheadline)
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBar(width: 200, height: 12)
+                            SkeletonBar(width: 140, height: 9)
                         }
-                        .redacted(reason: .placeholder)
+                        .padding(.vertical, 6)
+                        .modifier(Shimmer())
                     }
                 }
             }
         }
-        .refreshable { await reload() }
-        .task(id: "\(key)#\(trigger)#\(app.refresh)") { reloads.ask(fetch) }
+        .refreshable { await reloads.ask { await fetch(force: true) }.value }
+        .task(id: "\(key)#\(trigger)#\(app.refresh)") {
+            if valueKey != key && app.lastLoaded[cacheKey] == nil { await fromCache() }
+            reloads.ask { await fetch(force: false) }
+        }
     }
 
-    func reload() async { await reloads.ask(fetch).value }
+    func reload() async { await reloads.ask { await fetch(force: false) }.value }
 
-    private func fetch() async {
+    /// What the response cache can answer without asking the Mac.
+    private func fromCache() async {
+        let k = key
+        guard let v = try? await CacheUse.$current.withValue(.cacheOnly, operation: { try await load() }) else { return }
+        guard valueKey != k || value == nil else { return }
+        value = v
+        valueKey = k
+        from = "cache"
+    }
+
+    private func fetch(force: Bool) async {
         let k = key
         let place = cacheKey
+        refreshing = value != nil || app.lastLoaded[place] != nil
+        defer { refreshing = false }
         do {
-            let v = try await load()
+            let v = try await CacheUse.$current.withValue(force ? .force : .normal, operation: { try await load() })
             app.lastLoaded[place] = v
+            if value == nil || valueKey != k { from = "network" }
             value = v
             valueKey = k
             failure = nil
         } catch {
-            if !error.isCancellation { failure = error.userMessage }
+            if error.isCancellation { return }
+            let offline = (error as? RemoteError).map { $0.code == ErrorCode.offline || $0.code == ErrorCode.timeout } ?? false
+            failure = offline && !app.connection.state.isConnected ? nil : error.userMessage
         }
+    }
+}
+
+/// A thin line under the top bar while a screen refreshes what it shows.
+struct Hairline: View {
+    @State private var on = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { g in
+            Capsule()
+                .fill(LinearGradient(colors: [.clear, Brand.accent.opacity(0.8), .clear], startPoint: .leading, endPoint: .trailing))
+                .frame(width: g.size.width * 0.4, height: 2)
+                .offset(x: on ? g.size.width * 0.8 : -g.size.width * 0.2)
+        }
+        .frame(height: 2)
+        .allowsHitTesting(false)
+        .onAppear {
+            if reduceMotion { on = true } else { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { on = true } }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -295,11 +345,12 @@ struct NeedsYouBadge: View {
     var body: some View {
         if count > 0 {
             Text("\(count)")
-                .font(.caption2.bold())
+                .font(.caption2.bold().monospacedDigit())
                 .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Brand.needsYou, in: Capsule())
+                .padding(.horizontal, 5)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(Brand.urgent, in: Capsule())
+                .shadow(color: Brand.urgent.opacity(0.5), radius: 4)
                 .accessibilityLabel("\(count) need you")
         }
     }

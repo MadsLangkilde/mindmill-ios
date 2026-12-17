@@ -1,4 +1,5 @@
 """Made-up answers for the fake Mac. Everything here is invented sample data."""
+import os
 import time
 
 broadcast = lambda name, data: None  # noqa: E731  (set by the server)
@@ -18,7 +19,8 @@ SCOPES = [
 ]
 SESSIONS = [
     {"id": "s1", "title": "Plan the checkout redesign", "space": "plan", "role": "solo", "scope": "acme", "state": "waiting",
-     "busy": False, "updated": NOW - 600, "count": 4, "needsYou": True, "kind": "workItems", "archived": False},
+     "busy": False, "updated": NOW - 600, "count": 4, "needsYou": True, "kind": "workItems", "archived": False,
+     "question": {"text": "Keep the one-page checkout, or split it into steps?", "options": ["One page", "Steps"]}},
     {"id": "s2", "title": "Research: offline sync options", "space": "plan", "role": "solo", "scope": "acme", "state": "working",
      "busy": True, "updated": NOW - 120, "count": 2, "needsYou": False, "kind": "research", "origin": "acme/research/2026-11-20-sync"},
     {"id": "a1", "title": "Assistant", "space": "plan", "role": "assistant", "scope": "acme", "state": "idle", "busy": False,
@@ -142,7 +144,7 @@ def answer(method, p):
                 if r is not None:
                     return r, []
     if method in ("hello", "state"):
-        return {"name": "Fake Mac", "version": 3, "brain": "Claude", "scope": scope["current"], "scopes": SCOPES,
+        return {"name": os.environ.get("MAC_NAME", "Fake Mac"), "version": 3, "brain": "Claude", "scope": scope["current"], "scopes": SCOPES,
                 "sections": ["notes", "inbox", "decisions", "meetings", "discussions", "ideas", "research", "facts", "followups", "references", "backlog"],
                 "instance": {"id": "work", "name": "Work"}, "launcher": {"port": 7880},
                 "features": ["liveVoiceTranscript", "queue", "senders", "testStop", "restart", "dismissQuestion", "archiveAsk", "quickWork", "factoryReview"],

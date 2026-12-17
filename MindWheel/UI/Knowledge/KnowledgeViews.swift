@@ -24,6 +24,20 @@ struct KnowledgeView: View {
                     Text("Found for “\(searched)”")
                 }
             }
+            Section {
+                Button { navigate(.factsToApprove) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lightbulb").foregroundStyle(Brand.teal).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Facts to approve").foregroundStyle(.primary)
+                            Text(app.factsToApprove == 0 ? "Nothing waits for you" : "New facts and changes waiting for your yes or no")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        AttentionBadge(count: app.factsToApprove)
+                    }
+                }
+            }
             Section("Sections") {
                 ForEach(KnowledgeSections.shown(macSections: app.connection.lastHello?.sections ?? []), id: \.id) { s in
                     row(sectionTitle(s.id), s.about, symbol(s.id), route(s.id))

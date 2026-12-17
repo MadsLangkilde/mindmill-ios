@@ -23,8 +23,13 @@ sys.path.insert(0, HERE)
 import fixtures  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "7979"))
-CERT = os.path.join(HERE, ".cert.pem")
-KEY = os.path.join(HERE, ".key.pem")
+# LATENCY_MS: how long each answer takes, as over Wi-Fi or Tailscale to a real Mac.
+LATENCY = int(os.environ.get("LATENCY_MS", "0")) / 1000
+# CERT_TAG gives a second fake Mac its own certificate (and so its own identity); MAC_NAME its name.
+TAG = os.environ.get("CERT_TAG", "")
+CERT = os.path.join(HERE, f".cert{'-' + TAG if TAG else ''}.pem")
+KEY = os.path.join(HERE, f".key{'-' + TAG if TAG else ''}.pem")
+MAC_NAME = os.environ.get("MAC_NAME", "Fake Mac")
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 CODE = "123456"
 TOKEN = "fake-device-token"
@@ -98,6 +103,8 @@ async def handle_request(c, msg):
         c.authed = True
     if not c.authed:
         return await c.send({"id": rid, "error": {"code": "unauthorized", "message": "Say hello first."}})
+    if LATENCY and method != "hello":
+        await asyncio.sleep(LATENCY)
     try:
         result, events = fixtures.answer(method, params)
     except fixtures.Failure as f:
@@ -147,7 +154,7 @@ async def serve(reader, writer):
                 writer.write(frame(10, data))
                 continue
             if opcode == 1:
-                await handle_request(c, json.loads(data))
+                asyncio.ensure_future(handle_request(c, json.loads(data)))
             elif opcode == 2:
                 fixtures.binary(data)
     except (asyncio.IncompleteReadError, ConnectionResetError, ssl.SSLError):
@@ -162,7 +169,7 @@ async def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(CERT, KEY)
     server = await asyncio.start_server(serve, "0.0.0.0", PORT, ssl=ctx)
-    invite = f"kb://pair?v=1&hosts=127.0.0.1&port={PORT}&fp={fingerprint()}&code={CODE}&name=Fake%20Mac"
+    invite = f"kb://pair?v=1&hosts=127.0.0.1&port={PORT}&fp={fingerprint()}&code={CODE}&name={MAC_NAME.replace(' ', '%20')}"
     print(invite, flush=True)
     async with server:
         await server.serve_forever()

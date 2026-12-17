@@ -1,6 +1,6 @@
 import Foundation
 
-/// A card Home can show. The first five are on by default, in this order; the rest are there to switch on.
+/// A card of the old one-list Home, kept to read what the user had (`DashboardLayout.migrate`).
 public enum HomeCard: String, CaseIterable, Sendable, Identifiable {
     case ask, needsYou, working, recent, factories
     case today, facts, builds, usage, pullRequests, reminders, meetings

@@ -13,6 +13,7 @@ struct PullRequestsView: View {
             return (open: d.objects("prs").map(PullRequest.parse), closed: d.objects("closed").map(PullRequest.parse))
         } content: { prs, _ in
             List {
+                WorkHeaderSections()
                 Section {
                     Text("Your pull requests in Azure DevOps, with what blocks completing them.").foregroundStyle(.secondary)
                     if prs.open.isEmpty { ListEmptyState(text: "You have no active pull requests.", systemImage: "arrow.triangle.pull") }

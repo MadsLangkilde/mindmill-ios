@@ -35,6 +35,13 @@ struct FactoriesView: View {
     @State private var settingsFor: Factory?
     @State private var pending: (factory: String, action: String)?
 
+    /// A factory in the strip at the top: how it runs, and what is in its lanes.
+    static func stripTile(_ f: Factory) -> StripTile {
+        let lanes = FactoryLine.text(f).components(separatedBy: " · ").dropFirst().joined(separator: " · ")
+        return StripTile(id: f.id, title: f.name, value: f.statusTitle, detail: lanes.isEmpty ? nil : lanes,
+                         status: FactoryLine.needsYou(f) ? .needsYou : f.isRunning ? .running : .idle, route: .factoryBoard(id: f.id, name: f.name))
+    }
+
     var body: some View {
         let scope = app.currentScope
         Loading(key: scope ?? "", trigger: tick) {
@@ -43,6 +50,9 @@ struct FactoriesView: View {
         } content: { all, _ in
             let factories = FactoryControls.filtered(all, filter)
             List {
+                if filter == nil && !all.isEmpty {
+                    TileStripSection(kind: .factoriesStrip, title: "At a glance", tiles: all.map(Self.stripTile))
+                }
                 Section {
                     Text("A factory takes work items, builds them in sessions and opens pull requests, asking you when it needs to.")
                         .foregroundStyle(.secondary)

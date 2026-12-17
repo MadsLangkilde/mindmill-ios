@@ -85,9 +85,33 @@ final class AppModel {
     private(set) var notice: Notice?
     /// What each place on screen loaded last, so going back to it shows that at once while it loads again.
     @ObservationIgnored let lastLoaded = LastLoaded()
+    /// The Mac's answers, per Mac instance, in memory and (the lists, the last few sessions) on disk: screens show them
+    /// at once and refresh quietly behind them.
+    @ObservationIgnored let cache = ResponseCache(disk: FileCacheDisk())
+    @ObservationIgnored private var cacheSaving: Task<Void, Never>?
+    /// The "Reconnecting…" overlay: only after the Mac has been gone a moment, never for a blip.
+    private(set) var overlay = OfflineOverlay()
+    @ObservationIgnored private var overlayCheck: Task<Void, Never>?
+    /// Connected at least once since launch, for "Connecting…" or "Reconnecting…".
+    private(set) var connectedOnce = false
+    /// "Which MindWheel?" covers the app: at launch with several paired, or when a remembered one can't be reached.
+    var askingWhich = false
+    /// The same picker as a sheet, from the top bar or the overlay.
+    var showingMacPicker = false
+    /// The launch connected to a remembered choice without asking; it falls back to asking if that can't be reached.
+    @ObservationIgnored private var launchedRemembered = false
+    /// This Mac doesn't know `session.allow_always` yet.
+    var alwaysAllowMissing = false
     @ObservationIgnored private var boards: [String: FactoryBoardSource] = [:]
     private(set) var reviewCards: [JSONObject] = []
     private(set) var structure = AppStructure.default()
+    @ObservationIgnored let layouts = PhoneLayouts(store: DefaultsStore())
+    /// Bumps when a layout is saved: screens that read one draw again.
+    private(set) var layoutsVersion = 0
+    private(set) var factsToApprove = 0
+    private(set) var inboxCount: Int?
+    /// Home of the mode on screen is being laid out (Edit, or a long press on a tile).
+    var homeEditing = false
     /// The brain's usage limits as the Mac last reported them; nil from a Mac without `usage.get`.
     private(set) var usage: Usage?
     var assistantSession: String?
@@ -103,11 +127,20 @@ final class AppModel {
 
     @ObservationIgnored private var catalog: (actions: [ActionInfo], areas: [String])?
     @ObservationIgnored private var wasConnected = false
+    @ObservationIgnored private var structureReload: Task<Void, Never>?
     @ObservationIgnored private var lastActive: String?
 
     init() {
+        PerfLog.begin("home")
+        PerfLog.write("launch")
         store = PairingStore(secrets: KeychainStore(), plain: DefaultsStore())
-        settings = store.loadSettings()
+        var loaded = store.loadSettings()
+        if !loaded.homeCards.isEmpty {
+            PhoneLayouts(store: DefaultsStore()).migrate(oldHomeCards: loaded.homeCards)
+            loaded.homeCards = ""
+            store.saveSettings(loaded)
+        }
+        settings = loaded
         connection = RemoteConnection(store: store)
         connection.helloExtras = jsonOf(("app", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
         actions = ActionRunner(call: { [unowned self] m, p in try await self.call(m, p) }, ask: { [unowned self] q in await self.confirmations.ask(q) })
@@ -121,12 +154,28 @@ final class AppModel {
         AudioSessionManager.shared.speaker = settings.speaker
         monitor.pathUpdateHandler = { [weak self] path in
             let ok = path.status == .satisfied
-            Task { @MainActor in self?.connection.onNetworkChanged(available: ok) }
+            Task { @MainActor in
+                guard self?.askingWhich == false else { return }
+                self?.connection.onNetworkChanged(available: ok)
+            }
         }
         monitor.start(queue: DispatchQueue(label: "mindwheel.network"))
-        connection.start()
+        cache.instance = cacheInstance
+        seedFromCache()
+        switch MacChoice.launch(connection.pairings, remember: settings.rememberMac, remembered: settings.rememberedMac) {
+        case .ask(let fp):
+            askingWhich = true
+            if connection.active?.isMac(fp) != true { connection.choose(fp) }
+        case .connect(let fp):
+            launchedRemembered = connection.pairings.macs.count > 1
+            if connection.active?.isMac(fp) != true { connection.choose(fp) }
+            connection.start()
+        case .pair:
+            connection.start()
+        }
         finder.shown()
         observeConnection()
+        saveCacheWhenChanged()
         #if DEBUG
         debugLaunch()
         #endif
@@ -151,6 +200,25 @@ final class AppModel {
             forgetMacData()
         }
         let connected = connection.state.isConnected
+        if connected, let fp = active, let id = connection.lastHello?.instance?.id, rememberedInstance(fp) != id {
+            DefaultsStore().set("cache.instance.\(fp)", id)
+        }
+        if cache.instance != cacheInstance {
+            cache.instance = cacheInstance
+            lastLoaded.clear()
+            seedFromCache()
+            layoutsVersion += 1
+        }
+        updateOverlay()
+        if !askingWhich, launchedRemembered,
+           MacChoice.fallsBack(connection.state, connectedOnce: connectedOnce, pairedCount: connection.pairings.macs.count) {
+            launchedRemembered = false
+            askingWhich = true
+        }
+        if connected {
+            connectedOnce = true
+            launchedRemembered = false
+        }
         if connected && !wasConnected {
             catalog = nil
             refresh += 1
@@ -174,8 +242,93 @@ final class AppModel {
         lastLoaded.clear()
         boards = [:]
         structure = AppStructure.default()
+        factsToApprove = 0
+        inboxCount = nil
         usage = nil
+        connectedOnce = false
+        alwaysAllowMissing = false
+        cache.instance = cacheInstance
+        seedFromCache()
         refresh += 1
+    }
+
+    // MARK: Cache
+
+    private func rememberedInstance(_ fp: String) -> String? { DefaultsStore().string("cache.instance.\(fp)") }
+
+    /// The Mac instance the cache and the layouts are kept for: the paired Mac and the instance open there, as the last
+    /// `hello` said, so a cold start shows the right one before it connects.
+    var cacheInstance: String? {
+        guard let fp = connection.active?.fingerprint else { return nil }
+        return fp + "/" + (connection.lastHello?.instance?.id ?? rememberedInstance(fp) ?? "")
+    }
+
+    /// What the cache has for the bar and the badges, so they show at once.
+    private func seedFromCache() {
+        let kb = Set(connection.lastHello?.sections ?? [])
+        if let s = cache.peek("app.structure", jsonOf(("scope", currentScope))).flatMap(AppStructure.parse) {
+            structure = s.forPhone(kbSections: kb)
+        }
+        if let u = cache.peek("usage.get") { usage = Usage.parse(u) }
+        if let r = cache.peek("review.list", jsonOf(("scope", currentScope))) { reviewCards = r.objects("cards") }
+    }
+
+    /// Writes the cache to disk a moment after it changes, and when the app goes to the background.
+    private func saveCacheWhenChanged() {
+        cacheSaving = Task { @MainActor [weak self] in
+            var saved = self?.cache.version ?? 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self else { return }
+                if self.cache.version != saved {
+                    saved = self.cache.version
+                    self.cache.save()
+                }
+            }
+        }
+    }
+
+    func onBackground() { cache.save() }
+
+    // MARK: Overlay
+
+    private func updateOverlay() {
+        var o = overlay
+        o.update(connected: connection.state.isConnected, paired: !connection.pairings.isEmpty && !askingWhich, now: Date())
+        if o != overlay { overlay = o }
+        overlayCheck?.cancel()
+        guard let at = overlay.nextCheck() else { return }
+        overlayCheck = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, at.timeIntervalSinceNow) * 1_000_000_000) + 20_000_000)
+            guard let self, !Task.isCancelled else { return }
+            var o = self.overlay
+            o.tick(Date())
+            if o != self.overlay { self.overlay = o }
+        }
+    }
+
+    // MARK: Which MindWheel
+
+    /// Connects to the paired Mac `fp`, chosen in Which MindWheel?; remembered for the next launch when asked to.
+    func chooseMac(_ fp: String) {
+        if settings.rememberMac { updateSettings { $0.rememberedMac = fp } }
+        askingWhich = false
+        showingMacPicker = false
+        launchedRemembered = false
+        if connection.active?.isMac(fp) == true {
+            connection.start()
+            connection.retryNow()
+        } else {
+            connection.switchTo(fp)
+        }
+        updateOverlay()
+    }
+
+    func setRememberMac(_ on: Bool, current: String?) {
+        updateSettings {
+            $0.rememberMac = on
+            $0.rememberedMac = on ? (current ?? $0.rememberedMac) : nil
+        }
     }
 
     var mode: Mode { Mode.of(settings.mode) }
@@ -195,9 +348,52 @@ final class AppModel {
 
     func setMode(_ m: Mode) { updateSettings { $0.mode = m.rawValue } }
 
-    var homeCards: DashboardConfig { DashboardConfig.parse(settings.homeCards) }
+    // MARK: Layouts
 
-    func setHomeCards(_ c: DashboardConfig) { updateSettings { $0.homeCards = c.serialized } }
+    /// This Mac's open instance, for layouts kept per paired Mac instance.
+    var layoutInstance: String? { cacheInstance }
+
+    /// Each mode's tabs: Home, the user's three places, More.
+    func bar(_ mode: Mode) -> [PhonePlace] {
+        _ = layoutsVersion
+        return TabLayout.bar(layouts.tabs(mode, instance: layoutInstance), mode: mode, sections: structure.sections(mode))
+    }
+
+    func setTabs(_ mode: Mode, _ ids: [String]) { saveLayout(.tabs, mode, TabLayout.serialize(ids)) }
+
+    func home(_ mode: Mode) -> DashboardLayout {
+        _ = layoutsVersion
+        return layouts.home(mode, instance: layoutInstance)
+    }
+
+    func setHome(_ layout: DashboardLayout) { saveLayout(.home, layout.mode, layout.serialized) }
+
+    func strip(_ kind: PhoneLayouts.Kind, _ mode: Mode = .build) -> StripLayout {
+        _ = layoutsVersion
+        return layouts.strip(kind, mode: mode, instance: layoutInstance)
+    }
+
+    func setStrip(_ kind: PhoneLayouts.Kind, _ strip: StripLayout, _ mode: Mode = .build) { saveLayout(kind, mode, strip.serialized) }
+
+    private func saveLayout(_ kind: PhoneLayouts.Kind, _ mode: Mode, _ value: String) {
+        layouts.save(kind, mode: mode, instance: layoutInstance, value)
+        layoutsVersion += 1
+    }
+
+    /// Counts of the phone's own for the tab badges, per mode: facts to approve, and the Inbox's size.
+    func badgeExtras(_ mode: Mode) -> [String: Int] {
+        mode == .plan ? ["factsToApprove": factsToApprove, "inbox": inboxCount ?? 0] : [:]
+    }
+
+    func loadBadgeCounts() async {
+        if let p = try? await PendingFacts.load({ m, q in try await self.call(m, q) }), p.supported { factsToApprove = p.entries.count }
+        if structure.sections(.plan).contains(where: { $0.id == "inbox" }),
+           let r = try? await call("entries.list", jsonOf(("scope", currentScope), ("section", "inbox"), ("limit", 200))) {
+            inboxCount = r.objects("entries").count
+        } else {
+            inboxCount = nil
+        }
+    }
 
     func updateSettings(_ change: (inout AppSettings) -> Void) {
         var s = settings
@@ -292,6 +488,23 @@ final class AppModel {
     /// A request to the Mac that waits a little for the connection when it is between tries, then fails with a
     /// sentence the user can act on instead of hanging.
     func call(_ method: String, _ params: JSONObject = JSONObject(), timeout: TimeInterval = 30) async throws -> JSONObject {
+        let key = CacheKey(method, params)
+        let use = CacheUse.current
+        if CachePolicy.cached(key) {
+            if use == .cacheOnly {
+                if let v = cache.peek(key) { return v }
+                throw ResponseCache.Miss.notCached
+            }
+            return try await cache.fetch(key, params: params, force: use == .force) { [unowned self] in
+                try await self.send(method, params, timeout: timeout)
+            }
+        }
+        if use == .cacheOnly { throw ResponseCache.Miss.notCached }
+        defer { if CachePolicy.changes(key) { cache.markStale([]) } }
+        return try await send(method, params, timeout: timeout)
+    }
+
+    private func send(_ method: String, _ params: JSONObject, timeout: TimeInterval) async throws -> JSONObject {
         if !connection.rpc.isOpen {
             let ok = await connection.awaitConnected(timeout: 8)
             if !ok {
@@ -337,6 +550,7 @@ final class AppModel {
         let kb = Set(connection.lastHello?.sections ?? [])
         let parsed = (try? await call("app.structure", jsonOf(("scope", currentScope)))).flatMap(AppStructure.parse)
         structure = (parsed ?? AppStructure.default(kbSections: kb)).forPhone(kbSections: kb)
+        await loadBadgeCounts()
     }
 
     func loadReviewCards() async {
@@ -352,6 +566,10 @@ final class AppModel {
     func dropReviewCard(_ id: String) { reviewCards.removeAll { $0.text("id") == id } }
 
     private func handle(_ name: String, _ data: JSONObject) {
+        if let stale = CachePolicy.staleAfter(name) { cache.markStale(stale) }
+        if name == "session.changed", let id = data.text("id") {
+            cache.patchSession(id: id, busy: data.bool("busy"), state: data.string("state"), count: data.int("count"))
+        }
         switch name {
         case "index.changed":
             refresh += 1
@@ -388,7 +606,18 @@ final class AppModel {
         default:
             if name.hasPrefix("voice.") { voice.onEvent(name, data) }
         }
+        if name == "session.changed" || name == "factory.changed" { structureSoon() }
         events.send(name, data)
+    }
+
+    /// What waits changes as sessions and factories move: the tab badges follow, at most every couple of seconds.
+    private func structureSoon() {
+        guard structureReload == nil else { return }
+        structureReload = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            structureReload = nil
+            await loadStructure()
+        }
     }
 
     /// Starts talking, after asking for the microphone and speech recognition the first time.
@@ -405,6 +634,7 @@ final class AppModel {
     }
 
     func onForeground() {
+        guard !askingWhich else { return }
         connection.onForeground()
         if connection.state.isConnected {
             Task { await loadStructure() }

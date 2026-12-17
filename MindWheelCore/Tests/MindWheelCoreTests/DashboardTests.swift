@@ -48,19 +48,9 @@ final class HomeAndDrawerSessionsTests: XCTestCase {
 
     func testDrawerListsNeedsYouThenWorkingThenRecentAtMostSix() {
         let all = (1...8).map { s("r\($0)", Double($0)) } + [s("w", 0.5, state: "waiting"), s("b", 0.2, busy: true)]
-        let shown = DrawerModel.drawerSessions(all)
+        let shown = RecentSessions.top(all)
         XCTAssertEqual(shown.count, 6)
         XCTAssertEqual(shown.prefix(3).map(\.id), ["w", "b", "r8"])
-    }
-
-    func testMoreHoldsEveryOtherPlaceOnce() {
-        let plan = [NavSection(id: "home", title: "Home"), NavSection(id: "knowledge", title: "Knowledge"), NavSection(id: "meetings", title: "Meetings"),
-                    NavSection(id: "sessions", title: "Sessions")]
-        let build = [NavSection(id: "overview", title: "Overview"), NavSection(id: "factories", title: "Factories"),
-                     NavSection(id: "testing", title: "Testing"), NavSection(id: "prs", title: "Pull requests"), NavSection(id: "meetings", title: "Meetings")]
-        let more = DrawerModel.more(plan: plan, build: build)
-        XCTAssertEqual(more.map(\.section.id), ["knowledge", "meetings", "prs", "overview"])
-        XCTAssertEqual(more.last?.mode, .build)
     }
 
     func testFactoryLine() {

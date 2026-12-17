@@ -122,6 +122,8 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var foreignFolder: String?
     /// It carries on a session started outside MindWheel: `together` or `takeOver`.
     public var carry: String?
+    /// While it needs the user: the reply it waits on and its choices (`question`, Mac 2026-12-17 and later).
+    public var question: SessionQuestion?
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -201,6 +203,7 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.canRetry = o.bool("canRetry") == true
         s.foreignFolder = o.string("foreignFolder").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         s.carry = o.string("carry")
+        s.question = SessionQuestion.parse(o.obj("question"))
         return s
     }
 }
@@ -483,5 +486,24 @@ public enum SessionGroups {
         case "stopped": return "Not running"
         default: return state.prefix(1).uppercased() + state.dropFirst()
         }
+    }
+}
+
+/// The reply a session waits on, with its choices, as `sessions.list` gives it, so a Needs you card can answer it.
+public struct SessionQuestion: Equatable, Sendable, Hashable {
+    public var text: String
+    public var options: [String]
+
+    public init(text: String, options: [String] = []) {
+        self.text = text
+        self.options = options
+    }
+
+    public static func parse(_ o: JSONObject?) -> SessionQuestion? {
+        guard let o else { return nil }
+        let text = (o.string("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let options = o.strings("options").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if text.isEmpty && options.isEmpty { return nil }
+        return SessionQuestion(text: text, options: options)
     }
 }

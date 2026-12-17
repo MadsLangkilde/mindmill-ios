@@ -45,7 +45,7 @@ struct SessionsView: View {
     private var build: Bool { space == "build" }
 
     var body: some View {
-        Loading(key: "\(space)#\(filter ?? "")#\(app.currentScope ?? "")", trigger: tick) {
+        Loading(key: "\(space)#\(filter ?? "")#\(app.currentScope ?? "")", trigger: tick, perf: "sessions list") {
             async let listed = app.call("sessions.list", jsonOf(("scope", build ? nil : app.currentScope), ("archived", true)))
             async let found: JSONObject? = build && filter == nil ? (try? await app.workData("outside.list")) : nil
             var factories: [Factory] = []
@@ -77,20 +77,28 @@ struct SessionsView: View {
         let grouped: GroupedSessions = sessionFilter.map { SessionGroups.filtered(sessions, filter: $0, space: build ? .build : .plan, scopes: scopes) }
             ?? (build ? SessionGroups.build(sessions, scopes: scopes, factories: load.factories, outside: load.outside) : SessionGroups.plan(sessions))
         List {
+            Group {
             if sessionFilter == nil {
                 Section {
-                    FlowLayout(spacing: 8) {
-                        Button { navigate(.newSession(space: space, ask: false)) } label: { Label("New session", systemImage: "plus") }
-                            .buttonStyle(.borderedProminent)
-                        if build && app.quickWork {
-                            Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") }
-                                .buttonStyle(.bordered)
-                        }
+                    if build && app.quickWork {
+                        Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") }
+                            .buttonStyle(.bordered)
                     }
                     if inSpace.count > 8 {
                         HStack {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("Search sessions", text: $search).textInputAutocapitalization(.never)
+                        }
+                    }
+                }
+            }
+            if sessionFilter == nil && q.isEmpty {
+                let now = RecentSessions.top(inSpace, mode: build ? .build : .plan, limit: RecentSessions.listed)
+                if !now.isEmpty {
+                    Section("Now") {
+                        ForEach(now) { s in
+                            SessionNowRow(session: s, open: false) { navigate(.sessionChat(id: s.id, title: s.title)) }
+                                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                         }
                     }
                 }
@@ -151,6 +159,10 @@ struct SessionsView: View {
                     }
                 }
             }
+            }
+            .listRowBackground(Rectangle().fill(.ultraThinMaterial).overlay(Brand.card.opacity(0.5)))
+            .listRowSeparatorTint(Brand.hairline)
+            .listSectionSpacing(18)
         }
     }
 

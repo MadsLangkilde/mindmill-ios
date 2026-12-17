@@ -8,3 +8,5 @@ xcuserdata/
 Scripts/fake-mac/.cert.pem
 Scripts/fake-mac/.key.pem
 __pycache__/
+Scripts/fake-mac/.cert-*.pem
+Scripts/fake-mac/.key-*.pem

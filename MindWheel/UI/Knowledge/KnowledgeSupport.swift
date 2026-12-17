@@ -65,6 +65,8 @@ struct ChoicePill: View {
         self.action = action
     }
 
+    @Environment(\.modeFill) private var fill
+
     var body: some View {
         Button(action: action) {
             Text(title)
@@ -74,7 +76,7 @@ struct ChoicePill: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(selected ? AnyShapeStyle(Brand.tealFill) : AnyShapeStyle(Color.secondary.opacity(0.14)), in: Capsule())
+                .background(selected ? AnyShapeStyle(fill) : AnyShapeStyle(Color.secondary.opacity(0.14)), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

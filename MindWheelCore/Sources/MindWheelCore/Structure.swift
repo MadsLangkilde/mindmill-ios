@@ -95,8 +95,10 @@ public enum Route: Hashable, Sendable {
     case newTask(scope: String? = nil, factory: String? = nil)
     /// A session started outside MindWheel (a terminal, Claude desktop): what was said in it, and carrying it on here.
     case outsideSession(id: String, title: String)
-    /// Which cards Home shows and in what order.
-    case customiseHome
+    /// Customise…: each mode's tabs, its Home, and the tile strips of Factories and Work.
+    case customise
+    /// Build's Work tab: My work, Pull requests, Backlog and Testing.
+    case work
 }
 
 /// One row of a mode's sidebar on the Mac. `count` is how many there are (shown quietly); `needsYou` how many wait
@@ -249,36 +251,6 @@ public struct AppStructure: Equatable, Sendable {
                 NavSection(id: $0, title: $0 == "factories" ? "Software Factories" : NavSection.defaultTitle($0))
             }),
         ])
-    }
-}
-
-/// Which sections the tab bar holds: the most important ones of the mode, in the user's order.
-public enum PhoneBar {
-    static let priority: [Mode: [String]] = [
-        .plan: ["home", "sessions", "backlog", "meetings"],
-        .build: ["overview", "myWork", "sessions", "factories", "testing", "test"],
-    ]
-
-    public static func primary(_ mode: Mode, _ sections: [NavSection], slots: Int = 4) -> [NavSection] {
-        let ids = sections.map(\.id)
-        var wanted: [String] = []
-        for id in priority[mode]!.filter(ids.contains) + ids where !wanted.contains(id) { wanted.append(id) }
-        let set = Set(wanted.prefix(slots))
-        return sections.filter { set.contains($0.id) }
-    }
-
-    public static func overflow(_ mode: Mode, _ sections: [NavSection], slots: Int = 4) -> [NavSection] {
-        let bar = Set(primary(mode, sections, slots: slots).map(\.id))
-        return sections.filter { !bar.contains($0.id) }
-    }
-
-    /// A label that fits a tab: long titles take their short name.
-    public static func label(_ s: NavSection) -> String {
-        if s.title.count <= 10 { return s.title }
-        if s.id == "pullRequests" { return "PRs" }
-        if s.id == "factories" { return "Factories" }
-        if let w = s.title.split(separator: " ").max(by: { $0.count < $1.count }), w.count <= 10 { return String(w) }
-        return s.title
     }
 }
 

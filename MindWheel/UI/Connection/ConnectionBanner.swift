@@ -1,9 +1,21 @@
 import MindWheelCore
 import SwiftUI
 
-/// The connection, said plainly, when it isn't fine: switching instances, restarting or starting MindWheel on the Mac,
-/// MindWheel closed there, or the Mac out of reach. In the layout, above the screen.
+/// What came of restarting MindWheel on the Mac from the phone, in the layout under the top bar. The connection itself
+/// never shows here: losing it brings up `ConnectionOverlay`, so nothing on screen moves for it.
 struct ConnectionBanner: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if app.connection.state.isConnected { ConnectionStatusBanner(onlyRestart: true) }
+    }
+}
+
+/// The connection, said plainly, when it isn't fine: switching instances, restarting or starting MindWheel on the Mac,
+/// MindWheel closed there, or the Mac out of reach. In Settings → Connection; with `onlyRestart`, just what came of a
+/// restart.
+struct ConnectionStatusBanner: View {
+    var onlyRestart = false
     @Environment(AppModel.self) private var app
     @State private var now = Date()
 
@@ -28,7 +40,9 @@ struct ConnectionBanner: View {
 
     @ViewBuilder private var content: some View {
         let c = app.connection
-        if let s = c.switching {
+        if onlyRestart {
+            restartNotice
+        } else if let s = c.switching {
             bar { ProgressLine(text: "Switching to \(s.name): MindWheel restarts on \(mac), and the phone reconnects by itself.") }
         } else if case .asking(let m) = c.restart {
             bar { ProgressLine(text: "Asking \(m) to restart MindWheel…") }

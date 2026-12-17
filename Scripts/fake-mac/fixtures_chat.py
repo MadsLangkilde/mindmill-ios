@@ -298,8 +298,15 @@ def _factories():
         return []
 
 
+ALWAYS = ["Bash(git:*)", "Bash(npm test)", "WebFetch"]
+
+
 def run_action(name, p):
-    if name not in ("session.allow", "session.dismiss_denials"):
+    if name == "tools.always_allowed":
+        if isinstance(p.get("set"), list):
+            ALWAYS[:] = [t for t in p["set"] if isinstance(t, str)]
+        return {"status": "done", "speech": "", "data": {"tools": list(ALWAYS)}}
+    if name not in ("session.allow", "session.allow_always", "session.dismiss_denials"):
         return None
     _merge()
     sid = p.get("id")
@@ -314,4 +321,9 @@ def run_action(name, p):
     if s:
         s.update({"state": "working", "busy": True, "needsYou": False})
         _f().broadcast("session.changed", _changed(sid))
+    if name == "session.allow_always":
+        for d in DENIALS.get(sid, []):
+            if d not in ALWAYS:
+                ALWAYS.append(d)
+        return {"status": "done", "speech": "Always allowed. It carries on.", "data": {}}
     return {"status": "done", "speech": "Allowed for this session. It carries on.", "data": {}}

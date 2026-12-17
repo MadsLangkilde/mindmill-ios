@@ -1,7 +1,7 @@
 import MindWheelCore
 import SwiftUI
 
-/// Build's overview, like My Work on the Mac: sessions waiting for you, what's working, your work items.
+/// My work, like My Work on the Mac: Build sessions waiting for you, what's working, your work items. In the Work tab.
 struct BuildHomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.navigate) private var navigate
@@ -30,20 +30,17 @@ struct BuildHomeView: View {
             let toApprove = d.pending.flatMap { $0.supported ? $0.entries.count : nil } ?? 0
             let work = d.work ?? []
             List {
+                WorkHeaderSections()
                 Section {
-                    Greeting(summary: [
+                    Text([
                         waiting.isEmpty ? "No Build session waits for you" : waiting.count == 1 ? "1 session waits for you" : "\(waiting.count) sessions wait for you",
                         running.isEmpty ? "none is working" : running.count == 1 ? "1 is working" : "\(running.count) are working",
-                    ].joined(separator: ", ") + ".", needsYou: waiting.count + toApprove)
-                }
-                .listRowBackground(Color.clear)
-                Section {
+                    ].joined(separator: ", ") + ".")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     QuickActions {
                         Button { navigate(.newSession(space: "build", ask: false)) } label: { Label("New session", systemImage: "plus") }
                         if app.quickWork { Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") } }
-                        Button { navigate(.factories) } label: { Label("Factories", systemImage: "gearshape.2") }
-                        Button { navigate(.test) } label: { Label("Test", systemImage: "testtube.2") }
-                        Button { navigate(.pullRequests) } label: { Label("Pull requests", systemImage: "arrow.triangle.pull") }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -70,7 +67,7 @@ struct BuildHomeView: View {
                 }
             }
         }
-        .navigationTitle("Overview")
+        .navigationTitle("My work")
         .navigationBarTitleDisplayMode(.inline)
         .reload(on: ["session.changed"], tick: $tick)
     }
@@ -83,7 +80,7 @@ struct Greeting: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Self.day()).font(.subheadline.weight(.semibold)).foregroundStyle(Brand.teal)
+            Text(Self.day()).font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
             Text(Self.hello()).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
             if let summary, !summary.isEmpty {
                 Text(summary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
@@ -120,7 +117,6 @@ struct QuickActions<Content: View>: View {
             .labelStyle(.titleAndIcon)
             .buttonStyle(.bordered)
             .controlSize(.large)
-            .tint(Brand.teal)
     }
 }
 
@@ -157,11 +153,11 @@ struct StatGrid: View {
                         Text(s.title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .foregroundStyle(s.status == .needsYou ? Brand.teal : .primary)
+                    .foregroundStyle(s.status == .needsYou ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .padding(14)
                     .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-                    .background(s.status == .needsYou ? Brand.teal.opacity(0.12) : s.status == .running ? Brand.running.opacity(0.12) : Brand.card,
-                                in: RoundedRectangle(cornerRadius: 16))
+                    .background(s.status == .needsYou ? AnyShapeStyle(.tint.opacity(0.12)) : s.status == .running ? AnyShapeStyle(Brand.running.opacity(0.12))
+                                : AnyShapeStyle(Brand.card), in: RoundedRectangle(cornerRadius: 16))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(s.title): \(s.count)")
@@ -344,11 +340,12 @@ struct SessionLine: View {
     }
 }
 
-/// Everything that isn't a place in the drawer: ask and do, knowledge, set-up, and every area of the Mac.
+/// More: the mode's places that aren't tabs first (its remaining sections, in the Mac's order), then the places both
+/// modes share, then Settings. The Mac and the project sit at the top.
 struct MoreView: View {
     @Environment(AppModel.self) private var app
+    @Environment(Navigator.self) private var navigator
     @Environment(\.navigate) private var navigate
-    @State private var areas: [(area: String, actions: [ActionInfo])] = []
 
     private struct Row: Identifiable {
         var id: String { title }
@@ -356,79 +353,116 @@ struct MoreView: View {
         let subtitle: String
         let symbol: String
         let route: Route
+        var badge = 0
     }
+
+    private var mode: Mode { navigator.state.mode }
 
     var body: some View {
         let kb = Set(app.connection.lastHello?.sections ?? [])
-        let shown = Set(DrawerModel.destinations(app.structure.sections(app.mode)).map { $0.route(mode: app.mode, kbSections: kb) })
+        let sections = app.structure.sections(mode)
+        let bar = app.bar(mode)
+        let own = TabLayout.more(mode, sections: sections, bar: bar)
         List {
-            ForEach(groups.map { ($0.0, $0.1.filter { !shown.contains($0.route) }) }.filter { !$0.1.isEmpty }, id: \.0) { title, rows in
-                Section(title) {
-                    ForEach(rows) { r in
-                        Button { navigate(r.route) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: r.symbol)
-                                    .foregroundStyle(Brand.teal)
-                                    .frame(width: 36, height: 36)
-                                    .background(Brand.teal.opacity(0.1), in: Circle())
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(r.title).foregroundStyle(.primary)
-                                    Text(r.subtitle).font(.caption).foregroundStyle(.secondary)
-                                }
-                                .multilineTextAlignment(.leading)
-                            }
-                        }
+            Section {
+                HStack(spacing: 8) {
+                    MacPicker(compact: true) { navigate($0) }
+                    ScopePicker(compact: true) { navigate($0) }
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            if !own.isEmpty {
+                Section(mode.title) {
+                    ForEach(own) { p in
+                        row(Row(title: p.title, subtitle: about(p), symbol: p.symbol, route: p.root(mode: mode, kbSections: kb),
+                                badge: badge(p, sections: sections)))
                     }
                 }
             }
-            if !areas.isEmpty {
-                Section("Every area of the Mac") {
-                    ForEach(areas, id: \.area) { a in
-                        Button { navigate(.allActions(area: a.area)) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ActionInfo.areaTitle(a.area)).foregroundStyle(.primary)
-                                Text(a.actions.prefix(4).map { $0.title.lowercased() }.joined(separator: ", ") + (a.actions.count > 4 ? "…" : ""))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            .multilineTextAlignment(.leading)
-                        }
+            Section("Everywhere") {
+                ForEach(shared(bar)) { row($0) }
+                DisclosureGroup {
+                    if let u = app.usage { UsageSummary(usage: u).padding(.vertical, 4) } else {
+                        Text("Nothing reported yet.").font(.footnote).foregroundStyle(.secondary)
                     }
+                } label: {
+                    label(Row(title: "Usage", subtitle: "How full the AI's limits are", symbol: "gauge.with.dots.needle.50percent", route: .more))
                 }
+            }
+            NearbyMindWheelsSection()
+            Section {
+                row(Row(title: "Settings", subtitle: "Connection and pairing, voice, notifications, Customise…", symbol: "gearshape", route: .connection))
             }
         }
         .navigationTitle("More")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: app.refresh) {
-            if let c = try? await app.actionCatalog() { areas = ActionInfo.grouped(c.actions, order: c.areas) }
+    }
+
+    private func about(_ p: PhonePlace) -> String {
+        switch p {
+        case .phone(let t): return t.about
+        case .section(let s): return s.count.map { $0 == 1 ? "1 item" : "\($0) items" } ?? "On the Mac's sidebar"
         }
     }
 
-    private var groups: [(String, [Row])] {
-        var setUp = [Row(title: "Projects", subtitle: "The Mac's projects: their folders and scopes", symbol: "folder", route: .projects)]
-        if let i = app.connection.lastHello?.instance {
-            setUp.append(Row(title: "Instances", subtitle: "Knowledge bases of their own, one open at a time. Open: \(i.name)", symbol: "square.stack.3d.up", route: .instances))
+    /// What waits behind a More row, counted as its tab would count it.
+    private func badge(_ p: PhonePlace, sections: [NavSection]) -> Int {
+        let extras = app.badgeExtras(mode)
+        switch p {
+        case .section(let s): return TabBadges.waiting(s, mode: mode, extras: extras)
+        case .phone(let t):
+            let held = sections.filter { TabLayout.holders(ofSection: $0.id, mode: mode).first == t }
+                .reduce(0) { $0 + TabBadges.waiting($1, mode: mode, extras: extras) }
+            return held + (t == .knowledge ? extras["factsToApprove"] ?? 0 : 0)
         }
-        setUp += [
+    }
+
+    private func shared(_ bar: [PhonePlace]) -> [Row] {
+        var rows = [
+            Row(title: "Ask MindWheel", subtitle: "Type or talk to start a question", symbol: "sparkles", route: .newSession(space: mode.rawValue)),
+        ]
+        if !bar.contains(.phone(.voice)) {
+            rows.append(Row(title: "Voice", subtitle: "Talk to MindWheel, hands free", symbol: "waveform", route: .voice))
+        }
+        rows.append(Row(title: "Projects", subtitle: "The Mac's projects: their folders and scopes", symbol: "folder", route: .projects))
+        if let i = app.connection.lastHello?.instance {
+            rows.append(Row(title: "Instances", subtitle: "Knowledge bases of their own, one open at a time. Open: \(i.name)", symbol: "square.stack.3d.up",
+                            route: .instances))
+        }
+        rows += [
+            Row(title: "Network", subtitle: "Who may connect to your Mac from their own MindWheel, and join requests", symbol: "person.2.wave.2", route: .network),
+            Row(title: "Other MindWheels", subtitle: "Other people's MindWheels nearby, and the factories they share with you", symbol: "gearshape.2",
+                route: .otherMindWheels()),
+            Row(title: "Skills and plugins", subtitle: "The AI's skills, plugins and tools", symbol: "puzzlepiece.extension", route: .skillsTools()),
+            Row(title: "All actions", subtitle: "Everything the Mac can do, by area, with a form for each", symbol: "bolt", route: .allActions(area: nil)),
+            Row(title: "Strategies", subtitle: "How Build sessions work", symbol: "point.3.connected.trianglepath.dotted",
+                route: .actionView(title: "Strategies", action: "strategies.list", area: "Strategies", about: "The strategies Build sessions and factories can use.")),
+            Row(title: "People", subtitle: "Colleagues and people added by name", symbol: "person.crop.circle", route: .people),
+            Row(title: "Tags", subtitle: "Everything with a tag", symbol: "tag", route: .tags),
             Row(title: "Private and shared", subtitle: "Which kinds of entries go into the project's repository", symbol: "lock.open", route: .sharingDefaults()),
-            Row(title: "Network and sharing", subtitle: "Who may connect to your Mac from their own MindWheel, and join requests", symbol: "person.2.wave.2", route: .network),
-            Row(title: "Other MindWheels", subtitle: "Other people's MindWheels nearby, and the factories they share with you", symbol: "gearshape.2", route: .otherMindWheels()),
-            Row(title: "Skills and tools", subtitle: "The AI's skills, plugins and tools", symbol: "puzzlepiece.extension", route: .skillsTools()),
-            Row(title: "Settings", subtitle: "Your Macs, switching between them, voice options, links, Home's cards", symbol: "antenna.radiowaves.left.and.right", route: .connection),
         ]
-        return [
-            ("Ask and do", [
-                Row(title: "Voice", subtitle: "Talk to MindWheel, hands free", symbol: "mic", route: .voice),
-                Row(title: "All actions", subtitle: "Everything the Mac can do, by area, with a form for each", symbol: "bolt", route: .allActions(area: nil)),
-                Row(title: "Strategies", subtitle: "How Build sessions work", symbol: "point.3.connected.trianglepath.dotted",
-                    route: .actionView(title: "Strategies", action: "strategies.list", area: "Strategies", about: "The strategies Build sessions and factories can use.")),
-            ]),
-            ("Knowledge", [
-                Row(title: "Search knowledge", subtitle: "Every section, and search across them", symbol: "books.vertical", route: .knowledge),
-                Row(title: "Proposed facts", subtitle: "New facts to approve", symbol: "book.closed", route: .facts(section: "facts", proposed: true)),
-                Row(title: "Tags", subtitle: "Everything with a tag", symbol: "tag", route: .tags),
-                Row(title: "People", subtitle: "Colleagues and people added by name", symbol: "person.crop.circle", route: .people),
-            ]),
-            ("Set-up", setUp),
-        ]
+        return rows
+    }
+
+    private func row(_ r: Row) -> some View {
+        Button { navigate(r.route) } label: { label(r).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+    }
+
+    private func label(_ r: Row) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: r.symbol)
+                .foregroundStyle(Brand.accent(mode))
+                .frame(width: 36, height: 36)
+                .background(Brand.accent(mode).opacity(0.1), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.title).foregroundStyle(.primary)
+                Text(r.subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 4)
+            AttentionBadge(count: r.badge)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

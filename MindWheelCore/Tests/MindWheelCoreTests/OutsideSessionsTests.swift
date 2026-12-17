@@ -129,7 +129,7 @@ final class CanBeArchivedTests: XCTestCase {
         XCTAssertEqual(g.groups.first?.needsYou, 0)
         let waiting = SessionInfo.parse(jsonOf(("id", "b2"), ("space", "build"), ("state", "waiting"), ("needsYou", false), ("offersArchive", true)))
         XCTAssertEqual(SessionGroups.subtitle(waiting, updated: "14:00"), "14:00")
-        XCTAssertEqual(DrawerModel.status(waiting), "Can be archived")
+        XCTAssertEqual(RecentSessions.status(waiting), "Can be archived")
     }
 
     func testAnOlderMacStillSaysNeedsYou() {

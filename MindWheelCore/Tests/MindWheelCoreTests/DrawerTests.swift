@@ -9,33 +9,16 @@ final class DrawerTests: XCTestCase {
         return x
     }
 
-    func testDestinationsLeaveOutOwnPartsAndEndWithMore() {
-        let sections = [NavSection(id: "home", title: "Home"), NavSection(id: "sessions", title: "Sessions"),
-                        NavSection(id: "project", title: "Project"), NavSection(id: "backlog", title: "Backlog")]
-        XCTAssertEqual(DrawerModel.destinations(sections).map(\.id), ["home", "backlog", "more"])
-    }
-
-    func testMeetingNotesFollowMeetingsUnderItsHeading() {
-        let sections = [NavSection(id: "meetings", title: "Meetings", group: "Planning"), NavSection(id: "ideas", title: "Ideas", group: "Planning")]
-        let d = DrawerModel.destinations(sections, meetingNotes: true)
-        XCTAssertEqual(d.map(\.id), ["meetings", "meetingNotes", "ideas", "more"])
-        XCTAssertEqual(d[1].group, "Planning")
-        XCTAssertEqual(d[1].title, "Meeting notes")
-        XCTAssertEqual(DrawerModel.destinations(sections, meetingNotes: false).map(\.id), ["meetings", "ideas", "more"])
-        let listed = sections + [NavSection(id: "meetingNotes", title: "Notes")]
-        XCTAssertEqual(DrawerModel.destinations(listed, meetingNotes: true).filter { $0.id == "meetingNotes" }.count, 1)
-    }
-
     func testSessionsNeedYouFirstThenRecent() {
         let all = [s("a", updated: 10), s("b", state: "waiting", updated: 1), s("c", updated: 30), s("d", updated: 20, archived: true),
                    s("e", space: "build", updated: 50)]
-        XCTAssertEqual(DrawerModel.sessions(all, mode: .plan, recent: 1).map(\.id), ["b", "c"])
+        XCTAssertEqual(RecentSessions.top(all, mode: .plan, limit: 2).map(\.id), ["b", "c"])
     }
 
     func testBuildLeavesOutOverseerAndQuestionsUnlessTheyNeedYou() {
         let all = [s("o", space: "build", updated: 3, role: "overseer"), s("q", space: "build", updated: 2, ask: true),
                    s("w", space: "build", updated: 1), s("qn", space: "build", state: "waiting", updated: 0, ask: true)]
-        XCTAssertEqual(DrawerModel.sessions(all, mode: .build).map(\.id), ["qn", "w"])
+        XCTAssertEqual(RecentSessions.top(all, mode: .build).map(\.id), ["qn", "w"])
     }
 
     func testBadgesOnlyWhereTheScreenListsWhatWaits() {
@@ -43,29 +26,24 @@ final class DrawerTests: XCTestCase {
         let today = NavSection(id: "today", title: "Today", count: 3, needsYou: 3)
         let overview = NavSection(id: "overview", title: "Overview", needsYou: 1)
         let inbox = NavSection(id: "inbox", title: "Inbox", count: 7)
-        XCTAssertEqual(DrawerModel.badge(sessions, mode: .plan), 2)
-        XCTAssertEqual(DrawerModel.badge(today, mode: .plan), 0)
-        XCTAssertEqual(DrawerModel.badge(overview, mode: .build), 1)
-        XCTAssertEqual(DrawerModel.badge(overview, mode: .plan), 0)
-        XCTAssertEqual(DrawerModel.badge(inbox, mode: .plan, inbox: 4), 4)
-        XCTAssertEqual(DrawerModel.badge(inbox, mode: .build, inbox: 4), 0)
-        XCTAssertEqual(DrawerModel.modeBadge([sessions, today, sessions, inbox], mode: .plan, inbox: 4), 6)
+        XCTAssertEqual(TabBadges.waiting(sessions, mode: .plan), 2)
+        XCTAssertEqual(TabBadges.waiting(today, mode: .plan), 0)
+        XCTAssertEqual(TabBadges.waiting(overview, mode: .build), 1)
+        XCTAssertEqual(TabBadges.waiting(overview, mode: .plan), 0)
+        XCTAssertEqual(TabBadges.waiting(inbox, mode: .plan, extras: ["inbox": 4]), 4)
+        XCTAssertEqual(TabBadges.waiting(inbox, mode: .build, extras: ["inbox": 4]), 0)
+        XCTAssertEqual(TabBadges.modeTotal(.plan, sections: [sessions, today, sessions, inbox], extras: ["inbox": 4]), 6)
+        XCTAssertEqual(TabBadges.text(7), "7")
+        XCTAssertEqual(TabBadges.text(120), "99+")
     }
-
-    func testBadgeText() {
-        XCTAssertEqual(DrawerModel.badgeText(7), "7")
-        XCTAssertEqual(DrawerModel.badgeText(99), "99")
-        XCTAssertEqual(DrawerModel.badgeText(120), "99+")
-    }
-
     func testStatusSaysWhyAndWhichFactory() {
         var w = s("w", state: "waiting")
         w.waitsFor = "Asks: Which database?"
         w.factoryName = "Bugs"
-        XCTAssertEqual(DrawerModel.status(w), "Asks: Which database? · Bugs")
-        XCTAssertEqual(DrawerModel.status(s("b", state: "blocked")), "Needs permission")
-        XCTAssertEqual(DrawerModel.status(s("r", busy: true)), "Working")
-        XCTAssertEqual(DrawerModel.status(s("i")), "")
+        XCTAssertEqual(RecentSessions.status(w), "Asks: Which database? · Bugs")
+        XCTAssertEqual(RecentSessions.status(s("b", state: "blocked")), "Needs permission")
+        XCTAssertEqual(RecentSessions.status(s("r", busy: true)), "Working")
+        XCTAssertEqual(RecentSessions.status(s("i")), "")
     }
 
     func testSessionFilters() {

@@ -15,6 +15,7 @@ struct BacklogView: View {
         } content: { items, _ in
             let shown = items.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || String($0.id).contains(query) }
             List {
+                WorkHeaderSections()
                 Section {
                     Picker("Whose", selection: $mine) {
                         Text("Mine").tag(true)

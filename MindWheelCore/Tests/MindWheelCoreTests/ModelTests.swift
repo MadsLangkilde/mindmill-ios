@@ -102,14 +102,6 @@ final class StructureTests: XCTestCase {
         XCTAssertEqual(s.sections(.plan).first?.id, "home")
     }
 
-    func testTabBarTakesTheMostImportantSections() {
-        let plan = ["home", "today", "sessions", "facts", "backlog", "meetings"].map { NavSection(id: $0, title: NavSection.defaultTitle($0)) }
-        XCTAssertEqual(PhoneBar.primary(.plan, plan).map(\.id), ["home", "sessions", "backlog", "meetings"])
-        XCTAssertEqual(PhoneBar.overflow(.plan, plan).map(\.id), ["today", "facts"])
-        XCTAssertEqual(PhoneBar.label(NavSection(id: "pullRequests", title: "Pull requests")), "PRs")
-        XCTAssertEqual(PhoneBar.label(NavSection(id: "factories", title: "Software Factories")), "Factories")
-    }
-
     func testSectionsGoToTheirScreens() {
         XCTAssertEqual(NavSection(id: "sessions", title: "").route(mode: .build), .sessions(space: "build"))
         XCTAssertEqual(NavSection(id: "overview", title: "").route(mode: .build), .myWork)

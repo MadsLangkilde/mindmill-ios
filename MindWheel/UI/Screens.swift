@@ -8,7 +8,8 @@ struct ScreenView: View {
     @ViewBuilder var body: some View {
         switch route {
         case .home: HomeView()
-        case .customiseHome: CustomiseHomeView()
+        case .customise: CustomiseView()
+        case .work: WorkView()
         case .myWork: BuildHomeView()
         case .more: MoreView()
         case .sessions(let space, let filter): SessionsView(space: space, filter: filter)

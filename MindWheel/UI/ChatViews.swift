@@ -36,8 +36,20 @@ final class ChatModel {
         retrying = false
     }
 
+    /// Where the user was in it when they left, when not at the end: the row on top, and how many messages there were.
+    var position: (row: String, count: Int)?
+
+    /// What the response cache kept of it (also from an earlier launch), shown at once before asking for what is new.
+    func seed(_ app: AppModel) {
+        guard let id, !loaded, log.since == 0,
+              let kept = app.cache.peek("session.get", jsonOf(("id", id))) else { return }
+        _ = log.apply(kept, askedSince: 0)
+        loaded = !log.items.isEmpty
+    }
+
     func fetch(_ app: AppModel) async {
         guard let id else { return }
+        seed(app)
         if fetching { again = true; return }
         fetching = true
         defer { fetching = false }
@@ -106,6 +118,16 @@ final class ChatModel {
     }
 }
 
+/// What the user was writing in each session, kept on the phone at once: leaving, losing the Mac or closing the app
+/// never loses it.
+enum Drafts {
+    private static func key(_ id: String) -> String { "mindwheel.draft.\(id)" }
+    static func text(_ id: String) -> String { UserDefaults.standard.string(forKey: key(id)) ?? "" }
+    static func keep(_ id: String, _ text: String) {
+        if text.isEmpty { UserDefaults.standard.removeObject(forKey: key(id)) } else { UserDefaults.standard.set(text, forKey: key(id)) }
+    }
+}
+
 /// The session transcripts open on the phone: one `ChatModel` per session, shared by the chat screen and live chat,
 /// so what one adds the other shows.
 @MainActor
@@ -142,6 +164,8 @@ struct ChatPane<Header: View>: View {
     @State private var atEnd = true
     /// The user is scrolling the conversation: nothing scrolls it for them meanwhile.
     @State private var userScrolling = false
+    /// The row at the top of what shows, to come back to it.
+    @State private var topRow: String?
     @Namespace private var liveNS
 
     init(chat: ChatModel, placeholder: String = "Message", empty: String = "No messages yet.", @ViewBuilder header: @escaping (SessionInfo?) -> Header) {
@@ -216,9 +240,12 @@ struct ChatPane<Header: View>: View {
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
+                    .scrollTargetLayout()
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                 }
+                .onScrollTargetVisibilityChange(idType: String.self) { ids in topRow = ids.first { $0 != "end" } }
+                .fadingEdges()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if liveHere, let liveTarget { LiveVoiceOverlay(target: liveTarget) }
                 }
@@ -250,7 +277,18 @@ struct ChatPane<Header: View>: View {
                 .onChange(of: chat.loaded) { _, _ in openAtEnd(proxy) }
                 .onChange(of: chat.id) { _, _ in openAtEnd(proxy) }
                 .onChange(of: liveHere) { _, _ in openAtEnd(proxy) }
-                .onAppear { openAtEnd(proxy) }
+                .onAppear {
+                    chat.seed(app)
+                    if let p = chat.position, p.count == chat.log.items.count {
+                        atEnd = false
+                        proxy.scrollTo(p.row, anchor: .top)
+                    } else {
+                        openAtEnd(proxy)
+                    }
+                    if !chat.log.items.isEmpty { PerfLog.content("chat", from: "memory") }
+                }
+                .onDisappear { chat.position = atEnd ? nil : topRow.map { ($0, items.count) } }
+                .onChange(of: items.isEmpty) { _, empty in if !empty { PerfLog.content("chat", from: "network") } }
             }
             VStack(alignment: .leading, spacing: 8) {
                 if let e = chat.error, chat.loaded {
@@ -280,12 +318,13 @@ struct ChatPane<Header: View>: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, liveHere ? 0 : 6)
-            .background(.bar)
+            .padding(.vertical, liveHere ? 0 : 8)
         }
         .environment(\.liveNamespace, liveNS)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: liveKey)
         .animation(.easeInOut(duration: 0.28), value: liveHere)
+        .onAppear { if draft.isEmpty, let id = chat.id { draft = Drafts.text(id) } }
+        .onChange(of: draft) { _, d in if let id = chat.id { Drafts.keep(id, d) } }
         .task(id: chat.id) {
             await chat.fetch(app)
             for await (name, data) in app.events.stream() where name == "session.changed" { await chat.changed(data, app) }
@@ -546,7 +585,10 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(placeholder, text: $draft, axis: .vertical)
                     .lineLimit(1...6)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Brand.hairline) }
                     .onChange(of: draft) { old, new in
                         guard let taken = PastedText.takeLongInsert(old: old, new: new) else { return }
                         pastes.append(PastedText(taken.pasted))

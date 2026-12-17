@@ -13,6 +13,8 @@ public struct StoredPairing: Equatable, Sendable, Identifiable {
     public var scope: String?
     /// The port of the Mac's launcher, which starts MindWheel when asked, as the last `hello` said; nil when it is off.
     public var launcherPort: Int?
+    /// When the phone last connected to it (seconds since 1970), for "Which MindWheel?".
+    public var lastUsed: Double?
 
     public var id: String { fingerprint }
 
@@ -30,9 +32,10 @@ public struct StoredPairing: Equatable, Sendable, Identifiable {
 
     /// What a `hello` from this Mac at `host` changes: where it answered, its `name`, its launcher, and the phone's
     /// scope, forgotten when the Mac no longer has it (another instance opened there, or the scope was deleted).
-    public func afterHello(host: String, name: String?, info: HelloInfo) -> StoredPairing {
+    public func afterHello(host: String, name: String?, info: HelloInfo, now: Date = Date()) -> StoredPairing {
         var p = self
         p.lastHost = host
+        p.lastUsed = now.timeIntervalSince1970
         if let n = name, !n.trimmingCharacters(in: .whitespaces).isEmpty { p.macName = n }
         p.launcherPort = info.launcherPort
         if let s = scope, !info.scopes.isEmpty, !info.scopes.contains(where: { $0.id == s }) { p.scope = nil }
@@ -49,16 +52,18 @@ public struct StoredPairing: Equatable, Sendable, Identifiable {
 
     public var json: JSONObject {
         jsonOf(("name", macName), ("hosts", hosts), ("port", port), ("fingerprint", fingerprint), ("token", token),
-               ("lastHost", lastHost), ("scope", scope), ("launcherPort", launcherPort))
+               ("lastHost", lastHost), ("scope", scope), ("launcherPort", launcherPort), ("lastUsed", lastUsed))
     }
 
     public static func from(_ o: JSONObject) -> StoredPairing? {
         guard let token = o.string("token"), !token.isEmpty, let fp = o.string("fingerprint"), !fp.isEmpty else { return nil }
         let hosts = o.strings("hosts")
         guard !hosts.isEmpty else { return nil }
-        return StoredPairing(macName: o.string("name") ?? "Mac", hosts: hosts, port: o.int("port") ?? 7878, fingerprint: fp, token: token,
-                             lastHost: o.string("lastHost"), scope: o.string("scope"),
-                             launcherPort: o.int("launcherPort").flatMap { (1...65535).contains($0) ? $0 : nil })
+        var p = StoredPairing(macName: o.string("name") ?? "Mac", hosts: hosts, port: o.int("port") ?? 7878, fingerprint: fp, token: token,
+                              lastHost: o.string("lastHost"), scope: o.string("scope"),
+                              launcherPort: o.int("launcherPort").flatMap { (1...65535).contains($0) ? $0 : nil })
+        p.lastUsed = o.double("lastUsed")
+        return p
     }
 }
 
@@ -140,13 +145,17 @@ public struct AppSettings: Equatable, Sendable {
     public var turnPauseMs = LiveChatMachine.pauseMs
     /// Home's cards, in order, as `DashboardConfig` keeps them; empty for the default.
     public var homeCards = ""
+    /// "Remember this choice" in Which MindWheel?: connect to `rememberedMac` at launch without asking.
+    public var rememberMac = false
+    public var rememberedMac: String?
 
     public init() {}
 
     public var json: JSONObject {
         jsonOf(("keylessOnly", keylessOnly), ("routeToHeadset", routeToHeadset), ("mode", mode), ("alsoSwitchMac", alsoSwitchMac),
                ("voiceIdentifier", voiceIdentifier), ("speaker", speaker), ("linkOpening", linkOpening), ("boardLayout", boardLayout),
-               ("voiceLanguage", voiceLanguage), ("turnPauseMs", turnPauseMs), ("homeCards", homeCards))
+               ("voiceLanguage", voiceLanguage), ("turnPauseMs", turnPauseMs), ("homeCards", homeCards), ("rememberMac", rememberMac),
+               ("rememberedMac", rememberedMac))
     }
 
     public static func from(_ o: JSONObject?) -> AppSettings {
@@ -162,6 +171,8 @@ public struct AppSettings: Equatable, Sendable {
         s.voiceLanguage = o.string("voiceLanguage") ?? "auto"
         s.turnPauseMs = min(LiveChatMachine.pauseRange.upperBound, max(LiveChatMachine.pauseRange.lowerBound, o.int("turnPauseMs") ?? LiveChatMachine.pauseMs))
         s.homeCards = o.string("homeCards") ?? ""
+        s.rememberMac = o.bool("rememberMac") ?? false
+        s.rememberedMac = o.string("rememberedMac")
         return s
     }
 }

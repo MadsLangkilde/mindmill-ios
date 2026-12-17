@@ -295,6 +295,14 @@ public final class RemoteConnection {
         restartForActive()
     }
 
+    /// Makes `fingerprint` the active Mac without connecting yet (Which MindWheel? is still open).
+    public func choose(_ fingerprint: String) {
+        guard let target = pairings.find(fingerprint) else { return }
+        stop()
+        save(pairings.activate(target.fingerprint))
+        restartForActive(connect: false)
+    }
+
     /// Forgets a paired Mac. When it was the active one, the phone moves on to another, or back to pairing.
     public func remove(_ fingerprint: String) {
         let wasActive = active?.isMac(fingerprint) == true
@@ -309,7 +317,7 @@ public final class RemoteConnection {
         save(pairings.updated(a.fingerprint) { $0.scope = scopeId })
     }
 
-    private func restartForActive() {
+    private func restartForActive(connect: Bool = true) {
         machine = nil
         lastHello = nil
         switching = nil
@@ -319,7 +327,7 @@ public final class RemoteConnection {
         declined = false
         let next = active
         setState(next.map { .connecting(macName: $0.macName, host: nil, attempt: 0, wasConnected: false) } ?? .notPaired)
-        if next != nil { start() }
+        if next != nil && connect { start() }
     }
 
     public func refreshState() async throws {
@@ -387,7 +395,7 @@ public final class RemoteConnection {
                         let hello = try await rpc.call("hello", params, timeout: 10)
                         let info = HelloInfo.parse(hello)
                         if let known = pairings.find(pairing.fingerprint) {
-                            let next = known.afterHello(host: host, name: hello.string("name"), info: info)
+                            let next = known.afterHello(host: host, name: hello.string("name"), info: info, now: now())
                             if next != known { save(pairings.updated(pairing.fingerprint) { $0 = next }) }
                         }
                         switching = nil

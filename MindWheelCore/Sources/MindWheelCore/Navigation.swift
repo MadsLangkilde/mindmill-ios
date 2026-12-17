@@ -2,14 +2,14 @@ import Foundation
 
 /// Where the user is, in both modes. Pure: every change is a mutation of a value, so the rules are tested without UI.
 ///
-/// Each place picked in the drawer keeps its own stack (`path`, the screens opened on top of its root); Plan and Build
-/// each keep theirs. The first place of a mode is its start (Home in Plan, Overview in Build) and is never removed.
+/// Each mode has its tabs (by place id, `PhonePlace.id`), and each tab keeps its own stack (`path`, the screens opened
+/// on top of its root). Switching mode or tab and coming back returns to exactly where the user was. Home is the
+/// first tab of every mode and is never removed.
 ///
 /// Back rules, in order:
-/// 1. Pop the current place's stack.
-/// 2. At a place's root that isn't the mode's start, go to the start (as it was left).
-/// 3. Right after a Plan/Build switch, from the start, go back to the mode switched from, once.
-/// 4. Otherwise there is nothing to go back to.
+/// 1. Pop the current tab's stack.
+/// 2. At a tab's root that isn't Home, go to Home (as it was left).
+/// 3. From Home's root there is nothing to go back to: the app is left.
 public struct NavState: Equatable, Sendable {
     public struct Place: Equatable, Sendable {
         public var root: Route
@@ -24,122 +24,127 @@ public struct NavState: Equatable, Sendable {
     }
 
     public struct ModeNav: Equatable, Sendable {
-        public var places: [Place]
-        public var current: Int
+        public var tabs: [String: Place]
+        public var current: String
     }
+
+    /// What tapping a tab did: switched to it, popped it to its root, or (already at its root) asks to scroll up.
+    public enum Reselect: Equatable, Sendable {
+        case switched, poppedToRoot, scrollToTop
+    }
+
+    public static let home = PhoneTab.home.rawValue
 
     public private(set) var mode: Mode
     private var modes: [Mode: ModeNav]
-    /// The mode the user just switched from, for rule 3; any other move forgets it.
-    private var switchedFrom: Mode?
 
     public init(mode: Mode) {
         self.mode = mode
-        modes = Dictionary(uniqueKeysWithValues: Mode.allCases.map { ($0, ModeNav(places: [Place(root: NavState.start(of: $0))], current: 0)) })
+        modes = Dictionary(uniqueKeysWithValues: Mode.allCases.map {
+            ($0, ModeNav(tabs: [NavState.home: Place(root: .home)], current: NavState.home))
+        })
     }
-
-    public static func start(of mode: Mode) -> Route { mode == .plan ? .home : .myWork }
 
     private var nav: ModeNav {
         get { modes[mode]! }
         set { modes[mode] = newValue }
     }
 
-    public var place: Place { nav.places[nav.current] }
+    public var tab: String { nav.current }
+    /// The tab `m` shows, as it was left.
+    public func tab(in m: Mode) -> String { modes[m]!.current }
+    public var place: Place { nav.tabs[nav.current] ?? Place(root: .home) }
     public var top: Route { place.top }
-    /// Deeper than a place's root: the navigation button is a back arrow.
+    /// Deeper than a tab's root: the top bar shows a back button.
     public var canGoUp: Bool { !place.path.isEmpty }
-    /// On the mode's start place.
-    public var atStart: Bool { nav.current == 0 }
+    public var atHome: Bool { nav.current == NavState.home }
 
-    /// Opens a screen on top of the current place. The same screen twice in a row is one.
+    /// The stack of `tab` in `m`, empty when it was never opened.
+    public func path(_ tab: String, in m: Mode? = nil) -> [Route] { modes[m ?? mode]!.tabs[tab]?.path ?? [] }
+
+    /// Opens a screen on top of the current tab. The same screen twice in a row is one.
     public mutating func go(_ r: Route) {
-        switchedFrom = nil
         guard r != top else { return }
-        nav.places[nav.current].path.append(r)
+        nav.tabs[nav.current, default: Place(root: .home)].path.append(r)
     }
 
-    /// Opens a screen in place of the one on top (a place's root stays).
+    /// Opens a screen in place of the one on top (a tab's root stays).
     public mutating func replace(_ r: Route) {
-        switchedFrom = nil
         var p = place.path
         if !p.isEmpty { p.removeLast() }
         p.append(r)
-        nav.places[nav.current].path = p
+        nav.tabs[nav.current, default: Place(root: .home)].path = p
     }
 
-    /// Opening from the drawer: a session or a new one takes the place of the one on screen instead of piling up.
-    public mutating func openFromDrawer(_ r: Route) {
-        switch top {
-        case .sessionChat, .newSession: replace(r)
-        default: go(r)
+    /// Taps tab `id` with `root` at its bottom: another tab opens as it was left; the one shown pops to its root, and
+    /// at its root asks to scroll to the top.
+    @discardableResult
+    public mutating func select(_ id: String, root: Route) -> Reselect {
+        if nav.current == id {
+            if place.path.isEmpty { return .scrollToTop }
+            nav.tabs[id]?.path = []
+            return .poppedToRoot
         }
-    }
-
-    /// Picks a place: the one you're in goes back to its root; another opens as it was left.
-    public mutating func select(_ root: Route) {
-        switchedFrom = nil
-        if place.root == root {
-            nav.places[nav.current].path = []
-            return
+        if let had = nav.tabs[id], had.root != root {
+            nav.tabs[id] = Place(root: root)
+        } else if nav.tabs[id] == nil {
+            nav.tabs[id] = Place(root: root)
         }
-        if let i = nav.places.firstIndex(where: { $0.root == root }) {
-            nav.current = i
-        } else {
-            nav.places.append(Place(root: root))
-            nav.current = nav.places.count - 1
-        }
+        nav.current = id
+        return .switched
     }
 
-    /// What the stack shows after the system changed it (a swipe back).
-    public mutating func setPath(_ path: [Route]) {
-        if path != place.path { switchedFrom = nil }
-        nav.places[nav.current].path = path
+    /// What the stack shows after the system changed it (a swipe back, the tab bar popping to the root).
+    public mutating func setPath(_ path: [Route], tab id: String? = nil) {
+        let t = id ?? nav.current
+        guard nav.tabs[t] != nil else { return }
+        nav.tabs[t]!.path = path
     }
 
-    public mutating func switchMode(_ m: Mode) {
-        guard m != mode else { return }
-        let from = mode
-        mode = m
-        switchedFrom = from
+    public mutating func switchMode(_ m: Mode) { mode = m }
+
+    /// The tabs of `m` are now `ids` (the user changed them): stacks of tabs that went are forgotten, and a mode that
+    /// showed one of those goes to Home.
+    public mutating func keep(_ ids: [String], in m: Mode) {
+        var n = modes[m]!
+        let keep = Set(ids + [NavState.home])
+        n.tabs = n.tabs.filter { keep.contains($0.key) }
+        if !keep.contains(n.current) { n.current = NavState.home }
+        modes[m] = n
+    }
+
+    /// Opens a deep link's target: its mode and tab, with exactly its screens on top.
+    public mutating func open(_ t: DeepTarget, root: Route) {
+        mode = t.mode
+        if nav.tabs[t.tab]?.root != root { nav.tabs[t.tab] = Place(root: root) }
+        nav.current = t.tab
+        nav.tabs[t.tab]!.path = t.path
     }
 
     /// One step back by the rules above; false when there is nothing to go back to.
     @discardableResult
     public mutating func back() -> Bool {
         if !place.path.isEmpty {
-            switchedFrom = nil
-            nav.places[nav.current].path.removeLast()
+            nav.tabs[nav.current]!.path.removeLast()
             return true
         }
-        if nav.current != 0 {
-            switchedFrom = nil
-            nav.current = 0
-            return true
-        }
-        if let from = switchedFrom {
-            switchedFrom = nil
-            mode = from
+        if nav.current != NavState.home {
+            nav.current = NavState.home
             return true
         }
         return false
     }
 
-    /// Everything starts over (another Mac, another instance): only each mode's start, at its root.
+    /// Everything starts over (another Mac, another instance): each mode on Home, at its root.
     public mutating func restart() {
         self = NavState(mode: mode)
     }
 
-    /// The screens back leads through, the one on top last: the mode switched from (once), the mode's start, then
-    /// the current place.
+    /// The screens back leads through, the one on top last: Home's stack, then the current tab's.
     public var history: [Route] {
-        func of(_ m: Mode) -> [Route] {
-            let n = modes[m]!
-            let start = n.places[0]
-            let here = n.current == 0 ? [] : [n.places[n.current]]
-            return ([start] + here).flatMap { [$0.root] + $0.path }
-        }
-        return (switchedFrom.map(of) ?? []) + of(mode)
+        let home = nav.tabs[NavState.home] ?? Place(root: .home)
+        let here = atHome ? [] : [place]
+        return ([home] + here).flatMap { [$0.root] + $0.path }
     }
 
     /// Whether live voice may keep talking: its session (`talking`) is still on the way back, or New Session is on top
@@ -162,7 +167,7 @@ public struct LeaveGuard: Identifiable {
     public init(ask: @escaping (@escaping () -> Void) -> Bool) { self.ask = ask }
 }
 
-/// Holds the guard of the screen on top, if it has one: back, the drawer and Plan | Build go through it.
+/// Holds the guard of the screen on top, if it has one: back, the tabs and Plan | Build go through it.
 public final class LeaveGate {
     public private(set) var held: LeaveGuard?
 

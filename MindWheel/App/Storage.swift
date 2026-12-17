@@ -34,3 +34,21 @@ final class DefaultsStore: PlainStore {
     func string(_ name: String) -> String? { defaults.string(forKey: "mindwheel.\(name)") }
     func set(_ name: String, _ value: String?) { defaults.set(value, forKey: "mindwheel.\(name)") }
 }
+
+/// The response cache's copy on disk: one file in Caches, written off the main thread.
+final class FileCacheDisk: CacheDisk {
+    private let url: URL
+    private let queue = DispatchQueue(label: "mindwheel.cache", qos: .utility)
+
+    init() {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        url = dir.appendingPathComponent("mindwheel-responses.json")
+    }
+
+    func load() -> Data? { try? Data(contentsOf: url) }
+
+    func save(_ data: Data) {
+        let url = url
+        queue.async { try? data.write(to: url, options: .atomic) }
+    }
+}

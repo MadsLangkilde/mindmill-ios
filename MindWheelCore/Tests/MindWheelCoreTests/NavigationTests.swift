@@ -2,13 +2,17 @@ import XCTest
 @testable import MindWheelCore
 
 final class NavigationTests: XCTestCase {
-    func testStartsOnTheModesStart() {
+    private let meetings = PhoneTab.meetings.rawValue
+    private let work = PhoneTab.work.rawValue
+
+    func testStartsOnHome() {
         XCTAssertEqual(NavState(mode: .plan).top, .home)
-        XCTAssertEqual(NavState(mode: .build).top, .myWork)
+        XCTAssertEqual(NavState(mode: .build).top, .home)
+        XCTAssertEqual(NavState(mode: .build).tab, "home")
         XCTAssertFalse(NavState(mode: .plan).canGoUp)
     }
 
-    func testGoPushesOnTheCurrentPlaceOnce() {
+    func testGoPushesOnTheCurrentTabOnce() {
         var n = NavState(mode: .plan)
         n.go(.backlog)
         n.go(.backlog)
@@ -17,61 +21,63 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(n.place.root, .home)
     }
 
-    func testEachPlaceKeepsItsStack() {
+    func testEachTabKeepsItsStack() {
         var n = NavState(mode: .plan)
-        n.select(.meetings)
+        XCTAssertEqual(n.select(meetings, root: .meetings), .switched)
         n.go(.meetingDetail(id: "m", title: "M"))
-        n.select(.backlog)
+        n.select("section:backlog", root: .backlog)
         n.go(.workItem(id: 4))
-        n.select(.meetings)
+        n.select(meetings, root: .meetings)
         XCTAssertEqual(n.top, .meetingDetail(id: "m", title: "M"))
-        n.select(.meetings)
-        XCTAssertEqual(n.top, .meetings)
-        n.select(.backlog)
+        n.select("section:backlog", root: .backlog)
         XCTAssertEqual(n.top, .workItem(id: 4))
+        XCTAssertEqual(n.path(meetings), [.meetingDetail(id: "m", title: "M")])
     }
 
-    func testModesKeepTheirOwnPlaces() {
+    func testTappingTheShownTabPopsToItsRootThenScrollsUp() {
         var n = NavState(mode: .plan)
-        n.go(.backlog)
+        n.select(meetings, root: .meetings)
+        n.go(.macMeeting)
+        n.go(.meetingDetail(id: "m", title: "M"))
+        XCTAssertEqual(n.select(meetings, root: .meetings), .poppedToRoot)
+        XCTAssertEqual(n.top, .meetings)
+        XCTAssertEqual(n.select(meetings, root: .meetings), .scrollToTop)
+    }
+
+    func testModesKeepTheirOwnTabsAndStacks() {
+        var n = NavState(mode: .plan)
+        n.select(meetings, root: .meetings)
+        n.go(.macMeeting)
         n.switchMode(.build)
-        XCTAssertEqual(n.top, .myWork)
+        XCTAssertEqual(n.top, .home)
+        n.select(work, root: .work)
+        n.go(.pullRequests)
         n.switchMode(.plan)
-        XCTAssertEqual(n.top, .backlog)
+        XCTAssertEqual(n.tab, meetings)
+        XCTAssertEqual(n.top, .macMeeting)
+        n.switchMode(.build)
+        XCTAssertEqual(n.top, .pullRequests)
+        XCTAssertEqual(n.tab(in: .plan), meetings)
     }
 
     func testBackRules() {
         var n = NavState(mode: .plan)
-        n.select(.meetings)
+        n.select(meetings, root: .meetings)
         n.go(.macMeeting)
         XCTAssertTrue(n.back())
         XCTAssertEqual(n.top, .meetings)
         XCTAssertTrue(n.back())
         XCTAssertEqual(n.top, .home)
+        XCTAssertTrue(n.atHome)
         XCTAssertFalse(n.back())
     }
 
-    func testBackAfterAModeSwitchGoesBackOnce() {
-        var n = NavState(mode: .plan)
-        n.switchMode(.build)
-        XCTAssertTrue(n.back())
-        XCTAssertEqual(n.mode, .plan)
-        XCTAssertFalse(n.back())
-        n.switchMode(.build)
-        n.go(.test)
+    func testBackFromHomesStackThenLeaves() {
+        var n = NavState(mode: .build)
+        n.go(.factsToApprove)
         XCTAssertTrue(n.back())
         XCTAssertFalse(n.back())
         XCTAssertEqual(n.mode, .build)
-    }
-
-    func testDrawerReplacesASessionOnScreen() {
-        var n = NavState(mode: .plan)
-        n.go(.backlog)
-        n.openFromDrawer(.sessionChat(id: "a", title: "A"))
-        n.openFromDrawer(.sessionChat(id: "b", title: "B"))
-        XCTAssertEqual(n.place.path, [.backlog, .sessionChat(id: "b", title: "B")])
-        n.openFromDrawer(.newSession(space: "plan", ask: false))
-        XCTAssertEqual(n.place.path, [.backlog, .newSession(space: "plan", ask: false)])
     }
 
     func testReplaceAndSetPath() {
@@ -86,12 +92,29 @@ final class NavigationTests: XCTestCase {
 
     func testRestartForgetsEverythingButTheMode() {
         var n = NavState(mode: .build)
-        n.select(.factories)
+        n.select(work, root: .work)
         n.go(.test)
         n.restart()
         XCTAssertEqual(n.mode, .build)
-        XCTAssertEqual(n.top, .myWork)
-        XCTAssertTrue(n.atStart)
+        XCTAssertEqual(n.top, .home)
+        XCTAssertTrue(n.atHome)
+    }
+
+    func testTabsThatGoAreForgotten() {
+        var n = NavState(mode: .plan)
+        n.select(meetings, root: .meetings)
+        n.go(.macMeeting)
+        n.keep(["sessions", "knowledge", "voice"], in: .plan)
+        XCTAssertTrue(n.atHome)
+        XCTAssertEqual(n.path(meetings), [])
+    }
+
+    func testADeepLinkOpensItsModeAndTab() {
+        var n = NavState(mode: .plan)
+        n.open(DeepTarget(mode: .build, tab: work, path: [.pullRequest(id: 3, title: "P")]), root: .work)
+        XCTAssertEqual(n.mode, .build)
+        XCTAssertEqual(n.tab, work)
+        XCTAssertEqual(n.history, [.home, .work, .pullRequest(id: 3, title: "P")])
     }
 }
 
@@ -113,14 +136,13 @@ final class NewSessionFromTests: XCTestCase {
     func testHistoryIsTheWayBack() {
         var n = NavState(mode: .plan)
         n.go(.sessionChat(id: "a", title: "A"))
-        n.select(.backlog)
+        n.select("section:backlog", root: .backlog)
         n.go(.workItem(id: 4))
         XCTAssertEqual(n.history, [.home, .sessionChat(id: "a", title: "A"), .backlog, .workItem(id: 4)])
         n.switchMode(.build)
-        XCTAssertEqual(n.history, [.home, .sessionChat(id: "a", title: "A"), .backlog, .workItem(id: 4), .myWork])
+        XCTAssertEqual(n.history, [.home])
         n.go(.test)
-        XCTAssertEqual(n.history.suffix(2), [.myWork, .test])
-        XCTAssertEqual(n.history.count, 2)
+        XCTAssertEqual(n.history, [.home, .test])
     }
 
     func testLiveVoiceKeepsTalkingWhileItsSessionIsOnTheWayBack() {
@@ -169,7 +191,7 @@ final class NewSessionFromTests: XCTestCase {
         let gate = LeaveGate()
         let g = LeaveGuard { _ in false }
         gate.hold(g)
-        gate.leave { n.select(.backlog) }
+        gate.leave { n.select("work", root: .backlog) }
         XCTAssertEqual(n.top, .backlog)
         XCTAssertNotNil(gate.held)
         gate.release(LeaveGuard { _ in true })

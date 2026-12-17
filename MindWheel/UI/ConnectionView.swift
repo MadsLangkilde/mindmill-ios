@@ -10,6 +10,9 @@ struct ConnectionView: View {
 
     var body: some View {
         Form {
+            if !app.connection.state.isConnected && !app.connection.pairings.isEmpty {
+                Section { ConnectionStatusBanner().listRowInsets(EdgeInsets()) }
+            }
             Section("Macs") {
                 ForEach(app.connection.pairings.macs) { m in
                     let active = app.connection.pairings.isActive(m)
@@ -32,6 +35,20 @@ struct ConnectionView: View {
                     Button("Retry now") { app.connection.retryNow() }
                 }
             }
+            Section {
+                Toggle(isOn: Binding(get: { app.settings.rememberMac },
+                                     set: { app.setRememberMac($0, current: app.connection.active?.fingerprint) })) {
+                    Text("Remember which MindWheel")
+                }
+                Button { app.showingMacPicker = true } label: { Label("Choose another MindWheel…", systemImage: "laptopcomputer") }
+            } header: {
+                Text("Which MindWheel")
+            } footer: {
+                Text(app.connection.pairings.macs.count > 1
+                     ? "With this off, the app asks which one to use when it starts. With it on, it connects to the one you use now, unless it can't be reached."
+                     : "With more than one Mac paired, the app asks which one to use when it starts, unless you keep a choice.")
+            }
+            AlwaysAllowedSection()
             MacMindWheelSection()
             Section {
                 Toggle("Switch the Mac's project too", isOn: Binding(get: { app.settings.alsoSwitchMac }, set: { v in app.updateSettings { $0.alsoSwitchMac = v } }))
@@ -39,8 +56,15 @@ struct ConnectionView: View {
                 Text("Picking a project on the phone also makes it current on the Mac.")
             }
             LinksSettingSection()
-            Section("Home") {
-                Button { navigate(.customiseHome) } label: { Label("Customise Home", systemImage: "slider.horizontal.3") }
+            Section {
+                Button { navigate(.customise) } label: { Label("Customise…", systemImage: "slider.horizontal.3") }
+            } footer: {
+                Text("Each mode's tabs and Home, and the strips at the top of Factories and Work.")
+            }
+            Section("Notifications") {
+                Button {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                } label: { Label("Notification settings", systemImage: "bell.badge") }
             }
             Section("Voice") {
                 Toggle("Keyless only (never the API engine)", isOn: Binding(get: { app.settings.keylessOnly }, set: { v in app.updateSettings { $0.keylessOnly = v } }))
@@ -135,6 +159,77 @@ enum VoiceCatalog {
         case .premium: return "Premium"
         case .enhanced: return "Enhanced"
         default: return "Default"
+        }
+    }
+}
+
+/// Tools the user always allows, in plain words, each with a remove control (`tools.always_allowed`). Hidden on a
+/// Mac that doesn't know it yet.
+struct AlwaysAllowedSection: View {
+    @Environment(AppModel.self) private var app
+    @State private var tools: [String]?
+    @State private var missing = false
+    @State private var removing: String?
+
+    var body: some View {
+        if !missing {
+            Section {
+                if let tools {
+                    if tools.isEmpty {
+                        ListEmptyState(text: "Nothing is always allowed.", systemImage: "hand.raised",
+                                       detail: "Use Always Allow when Claude asks to run something.")
+                    }
+                    ForEach(tools, id: \.self) { t in
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(AlwaysAllow.describe(t))
+                                Text(verbatim: t).font(.caption.monospaced()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 8)
+                            if removing == t {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button { remove(t) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(Brand.needsYou) }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("Stop always allowing \(AlwaysAllow.describe(t))")
+                            }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Asking the Mac…").foregroundStyle(.secondary) }
+                }
+            } header: {
+                Text("Always allowed")
+            } footer: {
+                Text("What Claude may run in every session without asking. Removing one makes it ask again.")
+            }
+            .task(id: app.connection.state.isConnected) { await load() }
+        }
+    }
+
+    private func load() async {
+        guard app.connection.state.isConnected else { return }
+        do {
+            let o = try await app.runAction("tools.always_allowed")
+            if o.status == .failed {
+                if AlwaysAllow.isUnknown(speech: o.speech) { missing = true }
+                return
+            }
+            tools = o.data.strings("tools")
+        } catch {
+            if AlwaysAllow.isUnknown(error) { missing = true }
+        }
+    }
+
+    private func remove(_ t: String) {
+        guard let list = tools else { return }
+        removing = t
+        Task {
+            let next = AlwaysAllow.removing(t, from: list)
+            if let o = await app.runAndReport("tools.always_allowed", jsonOf(("set", next))), o.status != .failed {
+                tools = o.data["tools"] == nil ? next : o.data.strings("tools")
+            }
+            removing = nil
         }
     }
 }

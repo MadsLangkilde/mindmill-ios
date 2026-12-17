@@ -358,6 +358,11 @@ struct PermissionCard: View {
             FlowLayout(spacing: 8) {
                 Button(working == "session.allow" ? "Allowing…" : "Allow for this session") { run("session.allow") }
                     .buttonStyle(.borderedProminent)
+                if !app.alwaysAllowMissing {
+                    Button(working == "session.allow_always" ? "Allowing…" : "Always Allow") { allowAlways() }
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("Allow it in every session from now on. You can take it back in Settings.")
+                }
                 Button(working == "session.dismiss_denials" ? "Dismissing…" : "Dismiss") { run("session.dismiss_denials") }
                     .buttonStyle(.bordered)
                     .accessibilityHint("It isn't needed: stop asking. Nothing is said to \(brain).")
@@ -376,6 +381,31 @@ struct PermissionCard: View {
             await app.runAndReport(action, jsonOf(("id", session)))
             await answered()
             working = nil
+        }
+    }
+
+    /// `session.allow_always`; a Mac that doesn't know it hides the button.
+    private func allowAlways() {
+        working = "session.allow_always"
+        Task {
+            await app.allowAlways(session: session)
+            await answered()
+            working = nil
+        }
+    }
+}
+
+extension AppModel {
+    /// Allows what a session was refused in every session from now on. On a Mac older than that, the button goes and
+    /// nothing else is said.
+    func allowAlways(session: String) async {
+        do {
+            let o = try await runAction("session.allow_always", jsonOf(("id", session)))
+            if o.status == .failed {
+                if AlwaysAllow.isUnknown(speech: o.speech) { alwaysAllowMissing = true } else { problem(o.speech.isEmpty ? "That didn't work." : o.speech) }
+            }
+        } catch {
+            if AlwaysAllow.isUnknown(error) { alwaysAllowMissing = true } else { problem(error) }
         }
     }
 }

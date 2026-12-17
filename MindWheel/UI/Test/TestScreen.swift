@@ -86,6 +86,7 @@ struct TestView: View {
         let rawTargets = status.objects("targets").filter { TestTarget.forIPhone($0.string("type")) }
         let findings = status.obj("compatibility").objects("findings")
         List {
+            WorkHeaderSections()
             Section("Build and install on this phone") {
                 if checking {
                     VStack(alignment: .leading, spacing: 6) {

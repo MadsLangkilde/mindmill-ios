@@ -8,15 +8,42 @@ extension AppModel {
     func debugLaunch() {
         let env = ProcessInfo.processInfo.environment
         if let m = env["MINDWHEEL_MODE"] { setMode(Mode.of(m)) }
-        if let raw = env["MINDWHEEL_PAIR"], let invite = PairingInvite.parse(raw), connection.pairings.find(invite.fingerprint) == nil {
-            Task { try? await connection.pair(invite, code: invite.code, deviceName: "Simulator") }
+        if env["MINDWHEEL_EDIT_HOME"] == "1" { homeEditing = true }
+        if let l = env["MINDWHEEL_HOME_LAYOUT"], let layout = DashboardLayout.parse(l, mode: mode) { setHome(layout) }
+        if let raw = env["MINDWHEEL_PAIR"] {
+            let invites = raw.split(separator: " ").compactMap { PairingInvite.parse(String($0)) }.filter { connection.pairings.find($0.fingerprint) == nil }
+            Task {
+                for invite in invites { try? await connection.pair(invite, code: invite.code, deviceName: "Simulator") }
+                if env["MINDWHEEL_PICKER"] == "1" { showingMacPicker = true }
+            }
         }
+        if env["MINDWHEEL_PERF"] == "1" { perfRun() }
         if let s = env["MINDWHEEL_SCREEN"], let r = DebugRoutes.route(s) {
             Task {
                 _ = await connection.awaitConnected(timeout: 10)
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 pendingRoute = r
             }
+        }
+    }
+}
+
+extension AppModel {
+    /// Opens the session list, a session, Back, the session again and Back, timing each (`perf.log`).
+    func perfRun() {
+        PerfLog.write("perf run starts")
+        Task {
+            _ = await connection.awaitConnected(timeout: 15)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            pendingRoute = .sessions(space: "plan")
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            for _ in 0..<2 {
+                Navigator.shown?.go(.sessionChat(id: "s1", title: "Plan the checkout redesign"))
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                Navigator.shown?.back()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+            PerfLog.write("perf run ends")
         }
     }
 }
@@ -65,6 +92,8 @@ enum DebugRoutes {
         case "today": return .actionView(title: "Today", action: "today.plan", area: "Today", about: "Your plan for today.")
         case "connection": return .connection
         case "more": return .more
+        case "work": return .work
+        case "customise": return .customise
         case "home": return .home
         case "overview": return .myWork
         case "facts": return .facts(section: arg ?? "facts", proposed: false)
