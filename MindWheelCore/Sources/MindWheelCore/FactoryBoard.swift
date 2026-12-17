@@ -47,6 +47,8 @@ public struct FactoryBoard: Equatable, Sendable {
         public var started: Double?
         public var waits: Waits?
         public var landing: Landing?
+        /// It waits in In review or Needs you with its session idle: the user may move it to Done by hand.
+        public var canFinish = false
 
         public var id: Int { workItem }
         public var isTask: Bool { kind == "task" }
@@ -92,6 +94,11 @@ public struct FactoryBoard: Equatable, Sendable {
             case FactoryReview.kind: return text.isEmpty ? title : text
             default: return "Asks: \(text)"
             }
+        }
+
+        /// What this wait is, so a wait hidden with "Not now" shows again once it changes.
+        public var signature: String {
+            [kind, question ?? "", pr.map { String($0.number) } ?? "", text].joined(separator: "|")
         }
 
         /// The Mac's previews of what the question shows, to offer beside it; never on a review or a refusal.
@@ -175,7 +182,49 @@ public struct FactoryBoard: Equatable, Sendable {
             unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, queued: o.bool("queued") == true,
             started: o.double("started"),
             waits: o.obj("waits").map(waits),
-            landing: o.obj("landing").map(Landing.parse))
+            landing: o.obj("landing").map(Landing.parse),
+            canFinish: o.bool("canFinish") == true)
+    }
+}
+
+/// Moving a card that is stuck in In review or Needs you to Done by hand (`factory.item.done`): it shows in Done at
+/// once, until the board says where it really is.
+public enum FactoryFinish {
+    public static let action = "factory.item.done"
+    public static let doneLane = "done"
+
+    public static func params(factory: String, workItem: Int) -> JSONObject {
+        jsonOf(("factory", factory), ("work_item", workItem))
+    }
+
+    /// The board with the cards being finished moved to the top of Done (and no longer waiting).
+    public static func applying(_ finishing: Set<Int>, to board: FactoryBoard) -> FactoryBoard {
+        guard !finishing.isEmpty else { return board }
+        var b = board
+        var moved: [FactoryBoard.Card] = []
+        for i in b.lanes.indices where b.lanes[i].id != doneLane {
+            let gone = b.lanes[i].cards.filter { finishing.contains($0.workItem) }
+            guard !gone.isEmpty else { continue }
+            b.lanes[i].cards.removeAll { finishing.contains($0.workItem) }
+            b.lanes[i].count = max(0, b.lanes[i].count - gone.count)
+            moved += gone.map { c in
+                var c = c
+                c.lane = doneLane
+                c.waits = nil
+                c.canFinish = false
+                c.busy = false
+                return c
+            }
+        }
+        guard !moved.isEmpty, let d = b.lanes.firstIndex(where: { $0.id == doneLane }) else { return b }
+        b.lanes[d].cards.insert(contentsOf: moved, at: 0)
+        b.lanes[d].count += moved.count
+        return b
+    }
+
+    /// Cards no longer being finished: the board shows them in Done, or they left it.
+    public static func unsettled(_ finishing: Set<Int>, board: FactoryBoard) -> Set<Int> {
+        finishing.filter { w in board.card(w).map { $0.lane != doneLane } ?? false }
     }
 }
 

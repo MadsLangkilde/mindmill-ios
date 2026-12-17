@@ -23,18 +23,36 @@ struct TestView: View {
     @State private var rechecking = false
     @State private var repair: RepairNote?
     @State private var stopping: Set<String> = []
+    /// The scope whose `test.status` / `test.sources` answered on this visit: until both have, Build stays locked.
+    @State private var statusFresh: String?
+    @State private var sourcesFresh: String?
+    /// Locked for longer than a moment: the spinner and what it waits for show.
+    @State private var showWait = false
 
     private var scope: String? { app.currentScope }
     private var mac: String { app.connection.pairedMacName ?? "the Mac" }
 
     var body: some View {
-        Loading(key: scope ?? "") {
-            try await builds.status(app, scope: scope)
+        let key = scope ?? ""
+        let locked = BuildLock.locked(sourcesFresh: sourcesFresh == key, statusFresh: statusFresh == key)
+        Loading(key: key) {
+            let r = try await builds.status(app, scope: scope)
+            statusFresh = key
+            return r
         } content: { status, reload in
-            content(status, reload: reload)
+            content(status, reload: reload, locked: locked)
         }
         .navigationTitle("Test")
-        .task(id: scope ?? "") { await loadSources() }
+        .task(id: key) {
+            if sources == nil || sourcesFresh != key { sources = builds.cachedSources(scope: scope) }
+            await loadSources()
+        }
+        .task(id: locked) {
+            showWait = false
+            guard locked else { return }
+            try? await Task.sleep(nanoseconds: UInt64(BuildLock.spinnerDelayMs) * 1_000_000)
+            if !Task.isCancelled { showWait = true }
+        }
         .task {
             for await (name, data) in app.events.stream() {
                 if name == "test.removed", let id = data.text("id") { builds.removed(id) }
@@ -46,7 +64,7 @@ struct TestView: View {
     }
 
     @ViewBuilder
-    private func content(_ status: JSONObject, reload: @escaping () async -> Void) -> some View {
+    private func content(_ status: JSONObject, reload: @escaping () async -> Void, locked: Bool) -> some View {
         let checking = status.bool("checking") == true
         let buildable = TestTarget.list(status).filter { TestTarget.forIPhone($0.type) }
         let here = builds.deliveries(scope: scope)
@@ -58,7 +76,12 @@ struct TestView: View {
             BuildProgress.onCard(latest[t.id] ?? nil, problem: problem[t.id], working: t.working).map { (t.id, $0) }
         })
         let shown = Set(onCard.values.map(\.id))
-        let earlier = here.filter { !shown.contains($0.id) }
+        let older: [String: [Delivery]] = Dictionary(uniqueKeysWithValues: buildable.map { t in
+            (t.id, OlderBuilds.of(target: t.id, deliveries: here, shown: onCard[t.id]?.id))
+        })
+        let grouped = Set(older.values.flatMap { $0.map(\.id) })
+        let earlier = here.filter { !shown.contains($0.id) && !grouped.contains($0.id) }
+        let picked = builds.buildFrom.of(scope)
         let polling = !builds.starting.isEmpty || here.contains { $0.isBuilding || $0.fix?.underway == true } || buildable.contains { $0.working != nil }
         let rawTargets = status.objects("targets").filter { TestTarget.forIPhone($0.string("type")) }
         let findings = status.obj("compatibility").objects("findings")
@@ -79,11 +102,13 @@ struct TestView: View {
                     }
                     .padding(.vertical, 4)
                 } else {
-                    BuildFromPicker(sources: sources, loading: sourcesLoading, error: sourcesError, picked: builds.buildFrom.of(scope)) {
+                    if locked { WaitingForSources(spinner: showWait, cached: sources != nil) }
+                    BuildFromPicker(sources: sources, loading: sourcesLoading, error: sourcesError, picked: picked) {
                         builds.buildFrom.pick(scope, $0)
                     } retry: {
                         Task { await loadSources() }
                     }
+                    .disabled(locked)
                 }
             }
             ForEach(buildable) { t in
@@ -91,9 +116,11 @@ struct TestView: View {
                     TargetBuildCard(
                         target: t, latest: onCard[t.id], asking: builds.starting.contains(t.id), problem: problem[t.id]?.message,
                         from: onCard[t.id].flatMap(fromLabel), checking: checking, stopping: stopping.contains(t.id),
-                        repair: repair?.from == t.id ? repair : nil,
+                        repair: repair?.from == t.id ? repair : nil, locked: locked,
+                        buildsLine: BuildTargetLine.text(target: t.title, picked: picked, sources: sources),
                         onBuild: { builds.request(app, target: t, scope: scope, session: TestSources.sessionToBuild(builds.buildFrom.of(scope), sources)) },
                         onStop: { stop(t, reload) }, onRepair: { fixTesting(from: t.id, reload) }, onChanged: { Task { await reload() } })
+                    if let o = older[t.id], !o.isEmpty { OlderBuildsGroup(builds: o, from: fromLabel) }
                 }
             }
             if !checking && buildable.contains(where: { $0.whyNot != nil }) {
@@ -102,13 +129,7 @@ struct TestView: View {
                 }
             }
             if !earlier.isEmpty {
-                Section {
-                    DisclosureGroup {
-                        ForEach(earlier) { d in EarlierBuildRow(delivery: d, from: fromLabel(d)) }
-                    } label: {
-                        SectionTitle(text: "Earlier builds", count: earlier.count)
-                    }
-                }
+                Section { OlderBuildsGroup(builds: earlier, from: fromLabel) }
             }
             if !rawTargets.isEmpty || !findings.isEmpty {
                 Section {
@@ -139,11 +160,18 @@ struct TestView: View {
     }
 
     private func loadSources() async {
+        let key = scope ?? ""
         sourcesLoading = true
         sourcesError = nil
         defer { sourcesLoading = false }
-        do { sources = try await builds.sources(app, scope: scope) } catch is CancellationError {
-        } catch { sourcesError = error.userMessage }
+        do {
+            sources = try await builds.sources(app, scope: scope)
+            sourcesFresh = key
+        } catch is CancellationError {
+        } catch {
+            sourcesError = error.userMessage
+            sourcesFresh = key
+        }
     }
 
     private func detect(_ reload: @escaping () async -> Void) {
@@ -286,6 +314,10 @@ private struct TargetBuildCard: View {
     let checking: Bool
     let stopping: Bool
     let repair: RepairNote?
+    /// The Mac hasn't said yet what can be built: nothing can be built until it has.
+    var locked = false
+    /// "Builds: <target> from <what>".
+    var buildsLine: String?
     let onBuild: () -> Void
     let onStop: () -> Void
     let onRepair: () -> Void
@@ -328,6 +360,12 @@ private struct TargetBuildCard: View {
             if let blocked, !checking, p.next == .build {
                 Text(target.unavailable != nil ? blocked : "\(blocked). Finish its set-up on \(mac).").font(.subheadline)
             }
+            if let buildsLine, !p.isBuilding, blocked == nil {
+                Label(buildsLine, systemImage: "hammer")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(locked ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ButtonRow { buttons(p, blocked: blocked) }
             if fixing, let latest { FixComposer(delivery: latest, mac: mac) { fixing = false; onChanged() } }
             if let repair { RepairResult(repair: repair) }
@@ -345,11 +383,14 @@ private struct TargetBuildCard: View {
         } else if !p.fixes.isEmpty {
             ForEach(Array(p.fixes.filter { $0 != .retry || blocked == nil }.enumerated()), id: \.offset) { i, fix in
                 FixButton(fix: fix, primary: i == 0, repairing: repair?.running == true, onBuild: onBuild, onRepair: onRepair)
+                    .disabled(locked && fix == .retry)
             }
         } else {
             switch p.next {
             case .build:
-                if blocked == nil { Button(latest == nil ? target.buildLabel : "Build again", action: onBuild).buttonStyle(.borderedProminent) }
+                if blocked == nil {
+                    Button(latest == nil ? target.buildLabel : "Build again", action: onBuild).buttonStyle(.borderedProminent).disabled(locked)
+                }
             case .install:
                 if let d = latest { installButton(d, again: p.headline == .notInstalled) }
             case .open:
@@ -363,7 +404,9 @@ private struct TargetBuildCard: View {
             }
         }
         if p.offerFix, latest != nil, !fixing { Button("Have \(mac) fix it") { fixing = true } }
-        if [.install, .open, .openSession].contains(p.next), blocked == nil { Button("Build again", action: onBuild).buttonStyle(.borderless) }
+        if [.install, .open, .openSession].contains(p.next), blocked == nil {
+            Button("Build again", action: onBuild).buttonStyle(.borderless).disabled(locked)
+        }
         if let d = latest, d.hasLog, !d.isBuilding { Button("Show log") { navigate(.buildLog(delivery: d.id, title: d.title)) }.buttonStyle(.borderless) }
         if let f = latest?.fix, p.next != .openSession, f.pending || f.underway {
             Button("Open the session") { navigate(.sessionChat(id: f.session, title: f.title ?? "Session")) }.buttonStyle(.borderless)
@@ -512,13 +555,68 @@ private struct RepairResult: View {
     }
 }
 
-/// Removes a build from the list here and on the Mac, files and all; it goes at once.
+/// Deletes a build here and on the Mac, files and all, once confirmed; it goes at once.
 private struct RemoveBuildButton: View {
     @Environment(AppModel.self) private var app
     let delivery: Delivery
+    @State private var asking = false
 
     var body: some View {
-        Button("Remove", role: .destructive) { Task { await TestBuilds.shared.remove(app, delivery) } }.buttonStyle(.borderless)
+        Button("Delete", role: .destructive) { asking = true }
+            .buttonStyle(.borderless)
+            .confirmationDialog("Delete this build?", isPresented: $asking, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { Task { await TestBuilds.shared.remove(app, delivery) } }
+            } message: {
+                Text("It goes from this phone and the Mac, files and all.")
+            }
+    }
+}
+
+/// A target's older builds, folded by default: each with Delete, and Delete older builds for all of them that
+/// aren't building.
+private struct OlderBuildsGroup: View {
+    @Environment(AppModel.self) private var app
+    let builds: [Delivery]
+    let from: (Delivery) -> String?
+    @State private var open = false
+    @State private var asking = false
+
+    var body: some View {
+        let deletable = OlderBuilds.deletable(builds)
+        DisclosureGroup(isExpanded: $open) {
+            ForEach(builds) { d in EarlierBuildRow(delivery: d, from: from(d)) }
+            if !deletable.isEmpty {
+                Button("Delete older builds", role: .destructive) { asking = true }
+                    .buttonStyle(.bordered)
+                    .confirmationDialog(deletable.count == 1 ? "Delete 1 older build?" : "Delete \(deletable.count) older builds?",
+                                        isPresented: $asking, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) { Task { await TestBuilds.shared.remove(app, all: deletable) } }
+                    } message: {
+                        Text(deletable.count < builds.count ? "Builds still building stay: stop them first." : "They go from this phone and the Mac, files and all.")
+                    }
+            }
+        } label: {
+            Text(OlderBuilds.title(builds.count)).font(.subheadline.weight(.medium))
+        }
+    }
+}
+
+/// While the Mac hasn't said what can be built: Build is locked, and after a moment a spinner says why.
+private struct WaitingForSources: View {
+    let spinner: Bool
+    let cached: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if spinner || !cached { ProgressView().controlSize(.small) }
+            Text(cached ? BuildLock.checkingText : BuildLock.waitingText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .opacity(spinner || cached ? 1 : 0)
+        .animation(.easeInOut(duration: 0.2), value: spinner)
+        .accessibilityElement(children: .combine)
     }
 }
 

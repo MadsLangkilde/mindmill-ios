@@ -66,12 +66,12 @@ final class FactoryReviewTests: XCTestCase {
     func testASessionWaitOffersItsPreviews() throws {
         let w = try XCTUnwrap(board.card(9)?.waits)
         XCTAssertEqual(w.shownPreviews, ChatPreviews(id: "pv9", titles: ["Rounded", "Flat"]))
-        XCTAssertEqual(w.shownPreviews?.heading, "Review 2 options")
+        XCTAssertEqual(w.shownPreviews?.heading, "Review options (2)")
         XCTAssertEqual(board.card(9)?.line, "Asks: Which look?")
         let blocked = FactoryBoard.Waits(kind: "blocked", text: "x", previews: ChatPreviews(id: "p", titles: []))
         XCTAssertNil(blocked.shownPreviews)
-        XCTAssertEqual(ChatPreviews(id: "p", titles: []).heading, "Review the options")
-        XCTAssertEqual(ChatPreviews(id: "p", titles: ["A"]).heading, "Review 1 option")
+        XCTAssertEqual(ChatPreviews(id: "p", titles: []).heading, "Review options")
+        XCTAssertEqual(ChatPreviews(id: "p", titles: ["A"]).heading, "Review options (1)")
     }
 
     func testTheMacsPreviewsShowAboveTheReplyEvenWithoutAPreviewsBlock() {

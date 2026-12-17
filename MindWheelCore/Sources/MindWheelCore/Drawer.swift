@@ -42,6 +42,46 @@ public enum DrawerModel {
         return sections.filter { seen.insert($0.id).inserted }.reduce(0) { $0 + badge($1, mode: mode, inbox: inbox) }
     }
 
+    /// The drawer's main places, always at the top: Home, Sessions, Factories, Testing.
+    public static let mainIds = ["home", "sessions", "factories", "testing"]
+
+    /// How many sessions the drawer lists.
+    public static let listed = 6
+
+    /// The drawer's sessions: those that need the user first, then those working, then the most recently touched,
+    /// `limit` in all, from both modes. Archived ones stay out, and so do Build's overview session and questions from
+    /// Ask MindWheel unless they need the user.
+    public static func drawerSessions(_ all: [SessionInfo], limit: Int = DrawerModel.listed) -> [SessionInfo] {
+        let mine = all.filter { !$0.archived && ($0.needsYou || ($0.role != "overseer" && !$0.ask)) }.sorted { $0.updated > $1.updated }
+        let working = mine.filter { !$0.needsYou && ($0.busy || $0.state == "working") }
+        let ids = Set(working.map(\.id))
+        let rest = mine.filter { !$0.needsYou && !ids.contains($0.id) }
+        return Array((mine.filter(\.needsYou) + working + rest).prefix(limit))
+    }
+
+    /// A drawer session's one line: why it needs the user, that it works, or when it was last touched.
+    public static func stateLine(_ s: SessionInfo, now: Date = Date()) -> String {
+        let st = status(s)
+        if !st.isEmpty { return st }
+        return s.updatedDate.map { MessageTimes.label($0, now: now) } ?? SessionGroups.stateTitle(s.state.isEmpty ? "idle" : s.state)
+    }
+
+    /// The quiet More group: every other place in both modes' sidebars, Plan's first, each once, with the mode it
+    /// opens in; the main places and the parts the drawer shows itself stay out.
+    public static func more(plan: [NavSection], build: [NavSection], meetingNotes: Bool = false) -> [(section: NavSection, mode: Mode)] {
+        let skip = Set(mainIds + ["test", "overview", "myWork"]).union(ownParts)
+        var seen = Set<String>()
+        func alias(_ id: String) -> String { id == "prs" ? "pullRequests" : id }
+        var out: [(NavSection, Mode)] = []
+        for (list, mode) in [(plan, Mode.plan), (build, Mode.build)] {
+            for s in destinations(list, meetingNotes: meetingNotes) where !skip.contains(s.id) && seen.insert(alias(s.id)).inserted {
+                out.append((s, mode))
+            }
+        }
+        if let overview = build.first(where: { $0.id == "overview" || $0.id == "myWork" }) { out.append((overview, .build)) }
+        return out
+    }
+
     /// A badge's text: the count, or 99+.
     public static func badgeText(_ n: Int) -> String { n > 99 ? "99+" : "\(n)" }
 
@@ -60,6 +100,7 @@ public enum DrawerModel {
             return [why, s.factoryName].compactMap { $0 }.joined(separator: " · ")
         }
         if s.busy || s.state == "working" { return "Working" }
+        if s.canBeArchived { return "Can be archived" }
         return ""
     }
 }

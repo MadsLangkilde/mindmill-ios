@@ -17,18 +17,20 @@ final class LiveFx: LiveEffects {
     var sent: [String] = []
     var notes: [String] = []
     var timer: Int?
+    var timerStarts = 0
     var confirm: Int?
     var stops = 0
 
     func startListening() { log.append("listen") }
     func stopListening() { log.append("stopListening") }
+    func restartListening() { log.append("restart") }
     func speak(_ text: String, id: String) { spoken.append((id, text)) }
     func stopSpeaking() { log.append("stopSpeaking") }
     func startBargeInWatch(strict: Bool) { log.append(strict ? "watch:strict" : "watch") }
     func stopBargeInWatch() { log.append("unwatch") }
     func send(_ text: String) { sent.append(text) }
     func stopSession() { stops += 1 }
-    func startSendTimer(ms: Int) { timer = ms }
+    func startSendTimer(ms: Int) { timer = ms; timerStarts += 1 }
     func cancelSendTimer() { timer = nil }
     func startConfirmTimer(ms: Int) { confirm = ms }
     func cancelConfirmTimer() { confirm = nil }
@@ -64,8 +66,9 @@ final class LiveChatMachineTests: XCTestCase {
         m.heard("  what needs me ")
         XCTAssertTrue(fx.sent.isEmpty, "nothing goes after one short pause")
         XCTAssertEqual(fx.timer, LiveChatMachine.pauseMs)
+        let starts = fx.timerStarts
         m.partial("today")
-        XCTAssertNil(fx.timer, "talking again holds the send")
+        XCTAssertEqual(fx.timerStarts, starts + 1, "new words start the pause over")
         m.heard("today")
         XCTAssertEqual(m.draft, "what needs me today")
         m.pauseOver()
@@ -179,10 +182,10 @@ final class LiveChatMachineTests: XCTestCase {
         m.reply("A long answer. With two sentences.")
         fx.log.removeAll()
         m.soundWhileSpeaking()
-        XCTAssertEqual(fx.log, ["stopSpeaking", "unwatch", "listen"])
+        XCTAssertEqual(fx.log, ["unwatch", "listen"], "a sound alone never stops the phone's speech")
         XCTAssertEqual(fx.confirm, LiveChatMachine.confirmMs)
         XCTAssertTrue(m.checkingBargeIn)
-        XCTAssertEqual(m.phase, .waiting, "it listens, the session still works")
+        XCTAssertEqual(m.phase, .speaking, "it listens while it goes on speaking")
         let before = fx.spoken.count
         m.reply("Another reply.")
         XCTAssertEqual(fx.spoken.count, before, "nothing is said while it checks")
@@ -190,6 +193,8 @@ final class LiveChatMachineTests: XCTestCase {
         m.partial("wait")
         XCTAssertNil(fx.confirm, "words: the user is talking")
         XCTAssertFalse(m.checkingBargeIn)
+        XCTAssertTrue(fx.log.contains("stopSpeaking"), "recognised words stop the speech")
+        XCTAssertEqual(m.phase, .waiting)
         m.heard("wait, use the other branch")
         m.pauseOver()
         XCTAssertEqual(fx.sent, ["hi", "wait, use the other branch"])
@@ -201,7 +206,7 @@ final class LiveChatMachineTests: XCTestCase {
         XCTAssertEqual(fx.spoken.last?.text, "New answer.", "later replies are read as usual")
     }
 
-    func testASoundThatIsNotTheUserGoesOnFromTheStartOfTheCutSentence() {
+    func testASoundThatIsNotTheUserNeverInterruptsTheSpeech() {
         let fx = LiveFx()
         let m = machine(fx, seed: 5)
         m.start()
@@ -214,7 +219,8 @@ final class LiveChatMachineTests: XCTestCase {
         m.soundWhileSpeaking()
         let before = fx.spoken.count
         m.confirmOver()
-        XCTAssertEqual(texts(fx, from: before), ["Two.", "Three."], "the cut sentence again, then the rest")
+        XCTAssertEqual(texts(fx, from: before), [], "nothing was cut, so nothing is said again")
+        XCTAssertFalse(fx.log.contains("stopSpeaking"))
         XCTAssertEqual(m.phase, .speaking)
         XCTAssertTrue(fx.log.contains("stopListening"), "the recogniser stops again")
         XCTAssertTrue(fx.log.contains("watch:strict"), "watching harder after a false alarm")
@@ -222,7 +228,6 @@ final class LiveChatMachineTests: XCTestCase {
         fx.log.removeAll()
         m.soundWhileSpeaking()
         m.heardNothing()
-        XCTAssertEqual(texts(fx, from: before), ["Two.", "Three.", "Two.", "Three."], "silence from the recogniser ends the check early too")
         XCTAssertFalse(fx.log.contains { $0.hasPrefix("watch") }, "after two false alarms it stops watching for this stretch")
 
         finishSpeaking(m, fx)
@@ -230,6 +235,32 @@ final class LiveChatMachineTests: XCTestCase {
         fx.log.removeAll()
         m.reply("Fresh.")
         XCTAssertTrue(fx.log.contains("watch"), "the next stretch is watched as usual")
+    }
+
+    func testAPauseToThinkMidSentenceDoesntSendHalfOfIt() {
+        let fx = LiveFx()
+        let m = machine(fx)
+        m.pauseMs = 3_000
+        m.start()
+        m.partial("I want a list of")
+        XCTAssertEqual(fx.timer, 3_000)
+        m.heardNothing()
+        XCTAssertTrue(fx.sent.isEmpty, "a noise or the recogniser giving up ends nothing")
+        m.reply("Something else came in.")
+        XCTAssertTrue(fx.spoken.isEmpty, "nothing is said while the user is mid-sentence")
+        m.partial("tasks for the factory")
+        m.pauseOver()
+        XCTAssertEqual(fx.sent, ["I want a list of tasks for the factory"], "the words still in the recogniser go too")
+        XCTAssertTrue(fx.log.contains("restart"), "and it listens afresh, so they aren't heard twice")
+        XCTAssertTrue(texts(fx).contains("Something else came in."), "the held reply follows once the turn has gone")
+    }
+
+    func testThePauseStaysInItsRange() {
+        let m = machine(LiveFx())
+        m.pauseMs = 200
+        XCTAssertEqual(m.pauseMs, 1_000)
+        m.pauseMs = 60_000
+        XCTAssertEqual(m.pauseMs, 5_000)
     }
 
     func testTheStopButtonStopsReadingAndLaterRepliesAreStillRead() {

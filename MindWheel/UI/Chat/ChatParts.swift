@@ -129,44 +129,99 @@ struct ChoiceButtons: View {
     }
 }
 
-/// What the user sent: on the right, with a mic when it was said out loud; "Sending…" until the Mac has it, and
-/// "Not sent" with Send again and Remove when it didn't get there.
+/// What the user sent: on the right, never wider than `UserBubbleWidth` lets it, so the space on its left tells it
+/// from Claude's replies at a glance; with a mic when it was said out loud. "Sending…" until the Mac takes it,
+/// "Waiting" until its transcript shows it, and "Not sent" with Try again and Remove when it didn't get there. One
+/// written in the terminal or Claude desktop of a session carried on together says where it came from.
 struct UserMessage: View {
+    @Environment(\.liveNamespace) private var liveNS
     let item: ChatItem
     var resend: (Int) -> Void = { _ in }
     var discard: (Int) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack {
-                Spacer(minLength: 40)
-                Text(CommandMark.text(item.text))
-                    .padding(10)
-                    .background(Brand.accent.opacity(item.pending ? 0.08 : 0.15), in: RoundedRectangle(cornerRadius: 14))
+            UserBubbleWidth {
+                Text(CommandMark.text(item.fromOutside ? item.body : item.text))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Brand.accent.opacity(item.pending ? 0.09 : 0.18), in: RoundedRectangle(cornerRadius: 16))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .liveTurnTarget(item, in: liveNS)
+            }
+            if let from = item.from, item.fromOutside {
+                Label("From \(from.name)", systemImage: OutsideSender.icon(from.name))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Brand.teal)
             }
             HStack(spacing: 6) {
                 if item.spoken { Image(systemName: "mic").accessibilityLabel("Said out loud") }
                 if item.failed {
                     Text("Not sent").foregroundStyle(Brand.needsYou)
+                } else if item.waiting {
+                    Text("Waiting")
                 } else if item.pending {
                     Text("Sending…")
                 } else if let d = item.date {
-                    Text(TimeText.at(d.timeIntervalSince1970))
+                    Text(MessageTimes.label(d))
                 }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
             if item.failed, let key = item.key {
                 ButtonRow {
-                    Button("Send again") { resend(key) }.buttonStyle(.bordered)
+                    Button("Try again") { resend(key) }.buttonStyle(.bordered)
                     Button("Remove") { discard(key) }.buttonStyle(.borderless)
                 }
                 .font(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Where a message written outside MindWheel came from, as an icon: the terminal, or a desktop app's window.
+enum OutsideSender {
+    static func icon(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("terminal") || n.contains("iterm") || n.contains("warp") || n.contains("ghostty") || n.contains("command line") {
+            return "terminal"
+        }
+        return "macwindow"
+    }
+}
+
+/// Lays out a user's bubble at most `fraction` of the chat's width, against the right edge.
+struct UserBubbleWidth: Layout {
+    var fraction: CGFloat = 0.78
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let first = subviews.first else { return .zero }
+        let width = proposal.width ?? 320
+        let size = first.sizeThatFits(ProposedViewSize(width: max(0, width * fraction), height: nil))
+        return CGSize(width: width, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        let size = first.sizeThatFits(ProposedViewSize(width: max(0, bounds.width * fraction), height: nil))
+        first.place(at: CGPoint(x: bounds.maxX - size.width, y: bounds.minY), proposal: ProposedViewSize(size))
+    }
+}
+
+/// The day the messages below it were sent, between days.
+struct DaySeparator: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
+            Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary).fixedSize()
+            Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
+        }
+        .padding(.vertical, 4)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -222,7 +277,7 @@ struct MessageTime: View {
     let date: Date
 
     var body: some View {
-        Text(TimeText.at(date.timeIntervalSince1970)).font(.caption2).foregroundStyle(.secondary)
+        Text(MessageTimes.label(date)).font(.caption2).foregroundStyle(.secondary)
     }
 }
 
@@ -282,13 +337,14 @@ struct StepsRow: View {
     }
 }
 
-/// A session Claude was refused a tool in: what it wasn't allowed to run, and the button that allows it.
+/// A session Claude was refused a tool in: what it wasn't allowed to run, Allow (`session.allow`) and Dismiss
+/// (`session.dismiss_denials`: it isn't needed, nothing is said to Claude). The refusal stays until the Mac drops it.
 struct PermissionCard: View {
     @Environment(AppModel.self) private var app
     let session: String
     let denials: [String]
-    var allowed: () async -> Void = {}
-    @State private var busy = false
+    var answered: () async -> Void = {}
+    @State private var working: String?
 
     var body: some View {
         let brain = app.connection.lastHello?.brain ?? "Claude"
@@ -299,20 +355,28 @@ struct PermissionCard: View {
             ForEach(Array(denials.enumerated()), id: \.offset) { _, d in
                 Text(verbatim: d).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
-            Button(busy ? "Allowing…" : "Allow for this session") {
-                busy = true
-                Task {
-                    await app.runAndReport("session.allow", jsonOf(("id", session)))
-                    await allowed()
-                    busy = false
-                }
+            FlowLayout(spacing: 8) {
+                Button(working == "session.allow" ? "Allowing…" : "Allow for this session") { run("session.allow") }
+                    .buttonStyle(.borderedProminent)
+                Button(working == "session.dismiss_denials" ? "Dismissing…" : "Dismiss") { run("session.dismiss_denials") }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("It isn't needed: stop asking. Nothing is said to \(brain).")
+                if working != nil { ProgressView().controlSize(.small) }
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(busy)
+            .disabled(working != nil)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func run(_ action: String) {
+        working = action
+        Task {
+            await app.runAndReport(action, jsonOf(("id", session)))
+            await answered()
+            working = nil
+        }
     }
 }
 

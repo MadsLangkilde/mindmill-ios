@@ -59,6 +59,7 @@ enum DebugRoutes {
         case "voicesettings": return .voiceSettings
         case "newtask": return .newTask(factory: arg)
         case "chat": return .sessionChat(id: arg ?? "s1", title: "Session")
+        case "outside": return .outsideSession(id: arg ?? "x1", title: "Session")
         case "actions": return .allActions(area: arg)
         case "run": return .runAction(name: arg ?? "reminder.create", defaults: [:])
         case "today": return .actionView(title: "Today", action: "today.plan", area: "Today", about: "Your plan for today.")

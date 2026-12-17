@@ -48,7 +48,7 @@ final class ChatModel {
                 let r = try await app.call("session.get", jsonOf(("id", id), ("since", since)))
                 guard id == self.id else { return }
                 if log.apply(r, askedSince: since) {
-                    log.reset()
+                    log.restart()
                     _ = log.apply(try await app.call("session.get", jsonOf(("id", id), ("since", 0))), askedSince: 0)
                 }
                 loaded = true
@@ -76,6 +76,7 @@ final class ChatModel {
     private func deliver(_ id: String, key: Int, text: String, display: String?, spoken: Bool, app: AppModel) async throws {
         do {
             _ = try await app.call("session.send", jsonOf(("id", id), ("text", text), ("display", display), ("spoken", spoken ? true : nil)))
+            log.markSent(key: key)
             await fetch(app)
         } catch {
             if (error as? RemoteError)?.code == "limited" { log.dropPending(key: key) } else { log.failPending(key: key) }
@@ -84,6 +85,16 @@ final class ChatModel {
     }
 
     func discard(key: Int) { log.dropPending(key: key) }
+
+    /// A message live voice sent here, shown at once like a typed one and kept until the transcript has it.
+    func adopt(_ text: String, state: LiveDelivery, spoken: Bool = true) {
+        let key = log.pendingKey(text) ?? log.addPending(text, spoken: spoken)
+        switch state {
+        case .sending: break
+        case .sent: log.markSent(key: key)
+        case .failed: log.failPending(key: key)
+        }
+    }
 
     /// A line from the phone itself in the transcript (live chat's "Got it."), kept until the session is opened afresh.
     func note(_ text: String) { log.note(text) }
@@ -131,6 +142,7 @@ struct ChatPane<Header: View>: View {
     @State private var atEnd = true
     /// The user is scrolling the conversation: nothing scrolls it for them meanwhile.
     @State private var userScrolling = false
+    @Namespace private var liveNS
 
     init(chat: ChatModel, placeholder: String = "Message", empty: String = "No messages yet.", @ViewBuilder header: @escaping (SessionInfo?) -> Header) {
         self.chat = chat
@@ -161,6 +173,7 @@ struct ChatPane<Header: View>: View {
         let log = chat.log
         let items = log.items
         let rows = ChatRows.group(items)
+        let days = ChatRows.days(rows)
         let session = log.session
         let busy = log.busy
         let locked = app.sendLock != nil
@@ -170,6 +183,9 @@ struct ChatPane<Header: View>: View {
         let ask = session?.asks.flatMap { $0 == chat.askSettled || busy ? nil : $0 }
         let lastIsSteps: Bool = { if case .steps = rows.last { return true }; return false }()
         let retry = SessionRetry.of(items, session: session, busy: busy)
+        let liveTarget = session?.background == nil ? chat.id.map { LiveChatTarget.session($0) } : nil
+        let liveHere = liveTarget.flatMap { app.live.here($0) } != nil
+        let liveKey = app.live.chat.sentTurns + (app.voice?.bubbles.count ?? 0)
         VStack(spacing: 0) {
             if session?.incognito == true { IncognitoLine() }
             if let p = session?.progress, session?.role != "overseer" { SessionProgressLine(progress: p, busy: busy) }
@@ -185,11 +201,15 @@ struct ChatPane<Header: View>: View {
                             ListEmptyState(text: empty, systemImage: "bubble.left")
                         }
                         ForEach(rows) { row in
+                            if let day = days[row.id] { DaySeparator(text: day) }
                             rowView(row, last: row == rows.last, busy: busy, active: locked ? nil : active, waiting: locked ? nil : waiting,
                                     retry: retry)
                         }
                         if !log.suggestions.isEmpty {
-                            SuggestionCards(suggestions: log.suggestions) { await chat.fetch(app) }
+                            SuggestionCards(suggestions: log.suggestions, title: "Suggested by this session") { await chat.fetch(app) }
+                        }
+                        if let folder = session?.foreignFolder, let id = chat.id {
+                            ForeignFolderCard(session: id, folder: folder) { await chat.fetch(app) }
                         }
                         if busy && !lastIsSteps {
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Working…").font(.subheadline).foregroundStyle(.secondary) }
@@ -198,6 +218,9 @@ struct ChatPane<Header: View>: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if liveHere, let liveTarget { LiveVoiceOverlay(target: liveTarget) }
                 }
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(atEnd && !userScrolling ? .bottom : nil, for: .sizeChanges)
@@ -226,13 +249,14 @@ struct ChatPane<Header: View>: View {
                 .onChange(of: busy) { _, _ in follow(proxy) }
                 .onChange(of: chat.loaded) { _, _ in openAtEnd(proxy) }
                 .onChange(of: chat.id) { _, _ in openAtEnd(proxy) }
+                .onChange(of: liveHere) { _, _ in openAtEnd(proxy) }
                 .onAppear { openAtEnd(proxy) }
             }
             VStack(alignment: .leading, spacing: 8) {
                 if let e = chat.error, chat.loaded {
                     ErrorRetry(message: e) { Task { await chat.fetch(app) } }
                 }
-                if log.state == "blocked" && !busy && session?.background == nil, let id = chat.id {
+                if log.refused && !busy && session?.background == nil, let id = chat.id {
                     PermissionCard(session: id, denials: log.denials) { await chat.fetch(app) }
                 }
                 if session?.asksArchive == true && !chat.archiveAnswered && !busy {
@@ -249,17 +273,19 @@ struct ChatPane<Header: View>: View {
                 if let s = session, s.background != nil, let id = chat.id {
                     BackgroundSessionCard(session: id, state: s.state.isEmpty ? log.state : s.state,
                                           prompt: s.background?.prompt) { await chat.fetch(app) }
-                } else if let id = chat.id {
-                    LiveChatPanel(target: .session(id))
                 }
-                Composer(placeholder: placeholder, enabled: chat.id != nil,
-                         live: session?.background == nil ? chat.id.map { .session($0) } : nil,
-                         slash: SlashSource(session: chat.id, scope: nil), draft: $draft, pastes: $pastes) { send(typed: $0, pastes: $1) }
+                if !liveHere {
+                    Composer(placeholder: placeholder, enabled: chat.id != nil, live: liveTarget,
+                             slash: SlashSource(session: chat.id, scope: nil), draft: $draft, pastes: $pastes) { send(typed: $0, pastes: $1) }
+                }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, liveHere ? 0 : 6)
             .background(.bar)
         }
+        .environment(\.liveNamespace, liveNS)
+        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: liveKey)
+        .animation(.easeInOut(duration: 0.28), value: liveHere)
         .task(id: chat.id) {
             await chat.fetch(app)
             for await (name, data) in app.events.stream() where name == "session.changed" { await chat.changed(data, app) }
@@ -276,6 +302,8 @@ struct ChatPane<Header: View>: View {
         case .message(let index, let item):
             if item.local {
                 Label(item.text, systemImage: "iphone").font(.caption).foregroundStyle(Brand.accent).fixedSize(horizontal: false, vertical: true)
+            } else if item.fromOutside {
+                UserMessage(item: item)
             } else if item.from != nil {
                 SenderMessage(item: item)
             } else if item.role == "assistant" && (item.dismissed || index == chat.dismissedAt) {
@@ -388,10 +416,9 @@ struct ChatPane<Header: View>: View {
         Task {
             defer { chat.retrying = false }
             do {
-                _ = try await app.call("session.retry", jsonOf(("id", id)))
+                let o = try await app.runAction("session.retry", jsonOf(("id", id)))
+                if o.status == .failed { app.problem(o.speech.isEmpty ? "Update MindWheel on the Mac to try again from here." : o.speech) }
                 await chat.fetch(app)
-            } catch let e as RemoteError where e.isUnknownMethod {
-                app.problem("Update MindWheel on the Mac to try again from here.")
             } catch {
                 app.problem(error)
             }
@@ -449,7 +476,9 @@ struct MessageRow: View {
     let item: ChatItem
 
     var body: some View {
-        if item.from != nil {
+        if item.fromOutside {
+            UserMessage(item: item)
+        } else if item.from != nil {
             SenderMessage(item: item)
         } else {
             switch item.role {
@@ -597,7 +626,7 @@ struct Composer: View {
             app.problem("A meeting is recording on this phone: it has the microphone.")
         } else {
             Task {
-                await dictation.start(locale: .current) { said in
+                await dictation.start(locale: app.speechLocale(mac: app.live.config?.language)) { said in
                     draft = [draft.trimmingCharacters(in: .whitespaces), said].filter { !$0.isEmpty }.joined(separator: " ")
                 } problem: { app.problem($0) }
             }
@@ -652,7 +681,7 @@ struct SessionChatView: View {
 /// Leaving a conversation started from Ask MindWheel asks whether to keep it: in Plan or in Build (the Mac's guess
 /// first), or not at all. Stay stays in it. Incognito ones, and those on a Mac that can't file them, are left
 /// without asking.
-private struct KeepQuestion: ViewModifier {
+struct KeepQuestion: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     let id: String

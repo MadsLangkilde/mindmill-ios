@@ -25,7 +25,10 @@ final class LiveVoice {
     init(app: AppModel) {
         self.app = app
         let device = PhoneKeylessDevice(audio: audio) { [weak app] in app?.settings.voiceIdentifier }
+        device.turnPauseMs = { [weak app] in app?.settings.turnPauseMs ?? LiveChatMachine.pauseMs }
         chat = LiveChat(call: { [unowned app] m, p in try await app.call(m, p) }, device: device)
+        chat.turnPauseMs = { [weak app] in app?.settings.turnPauseMs ?? LiveChatMachine.pauseMs }
+        chat.speechLocale = { [weak app] mac in app?.speechLocale(mac: mac) ?? VoiceConfig.locale(for: mac) }
         lastMac = app.connection.active?.fingerprint
         wasConnected = app.connection.state.isConnected
         app.voice.onSessionFallback = { [weak self] id, why in
@@ -38,6 +41,8 @@ final class LiveVoice {
             self.chat.startNew(spec, scope: self.newScope, started: self.handOver(self.started))
             self.app.problem(why)
         }
+        chat.onDelivery = { id, text, state in SessionChats.shared.model(id).adopt(text, state: state) }
+        app.voice.onUserSaid = { id, text in SessionChats.shared.model(id).adopt(text, state: .sent) }
         app.voice.onSessionStarted = { [weak self] id in
             self?.started?(id)
             self?.started = nil

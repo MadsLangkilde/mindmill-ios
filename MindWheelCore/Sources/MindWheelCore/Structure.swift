@@ -93,6 +93,10 @@ public enum Route: Hashable, Sendable {
     case voiceSettings
     /// New tasks without a session, in `scope` (nil: the phone's project), queued in `factory` when given.
     case newTask(scope: String? = nil, factory: String? = nil)
+    /// A session started outside MindWheel (a terminal, Claude desktop): what was said in it, and carrying it on here.
+    case outsideSession(id: String, title: String)
+    /// Which cards Home shows and in what order.
+    case customiseHome
 }
 
 /// One row of a mode's sidebar on the Mac. `count` is how many there are (shown quietly); `needsYou` how many wait

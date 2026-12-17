@@ -34,6 +34,7 @@ struct SessionsView: View {
     @State private var search = ""
     @State private var showOlder = false
     @State private var showArchived = false
+    @State private var showIgnored = false
     @State private var restoring: SessionInfo?
     @State private var gone: Set<String> = []
     /// Questions dismissed here, by session and the `updated` they had: a newer question shows again.
@@ -46,11 +47,13 @@ struct SessionsView: View {
     var body: some View {
         Loading(key: "\(space)#\(filter ?? "")#\(app.currentScope ?? "")", trigger: tick) {
             async let listed = app.call("sessions.list", jsonOf(("scope", build ? nil : app.currentScope), ("archived", true)))
+            async let found: JSONObject? = build && filter == nil ? (try? await app.workData("outside.list")) : nil
             var factories: [Factory] = []
             if build && filter == nil, let r = try? await app.workData("factories.status", jsonOf(("scope", app.currentScope))) {
                 factories = r.objects("factories").map(Factory.parse)
             }
-            return SessionsLoad(sessions: try await listed.objects("sessions").map(SessionInfo.parse), factories: factories)
+            return SessionsLoad(sessions: try await listed.objects("sessions").map(SessionInfo.parse), factories: factories,
+                                outside: OutsideSession.list(await found))
         } content: { load, _ in
             list(load)
         }
@@ -62,7 +65,7 @@ struct SessionsView: View {
         } message: { s in
             Text(s.isLink ? "It comes out of the archive. \(RestoreOutcome.linkHome(s))" : "It comes out of the archive and opens.")
         }
-        .reload(on: ["session.changed", "factory.changed"], tick: $tick)
+        .reload(on: ["session.changed", "factory.changed", "outside.changed"], tick: $tick)
     }
 
     @ViewBuilder
@@ -72,7 +75,7 @@ struct SessionsView: View {
         let inSpace = sessions.filter { ($0.space == "build") == build && $0.role != "overseer" && !$0.archived }
         let q = search.trimmingCharacters(in: .whitespaces)
         let grouped: GroupedSessions = sessionFilter.map { SessionGroups.filtered(sessions, filter: $0, space: build ? .build : .plan, scopes: scopes) }
-            ?? (build ? SessionGroups.build(sessions, scopes: scopes, factories: load.factories) : SessionGroups.plan(sessions))
+            ?? (build ? SessionGroups.build(sessions, scopes: scopes, factories: load.factories, outside: load.outside) : SessionGroups.plan(sessions))
         List {
             if sessionFilter == nil {
                 Section {
@@ -121,8 +124,9 @@ struct SessionsView: View {
                 ForEach(grouped.groups) { g in
                     Section {
                         ForEach(g.rows) { r in row(r.session, indent: r.indent) }
+                        ForEach(g.outside) { OutsideSessionRow(session: $0) }
                     } header: {
-                        HStack { Text("\(g.title) · \(g.rows.count)"); NeedsYouBadge(count: g.needsYou) }.padding(.bottom, 6)
+                        HStack { Text(g.heading); NeedsYouBadge(count: g.needsYou) }.padding(.bottom, 6)
                     }
                 }
                 if !grouped.older.isEmpty {
@@ -136,6 +140,13 @@ struct SessionsView: View {
                     Section {
                         DisclosureGroup("Archived · \(grouped.archived.count)", isExpanded: $showArchived) {
                             ForEach(grouped.archived) { row($0, indent: 0) }
+                        }
+                    }
+                }
+                if !grouped.ignoredOutside.isEmpty && sessionFilter == nil {
+                    Section {
+                        DisclosureGroup("Ignored · \(grouped.ignoredOutside.count)", isExpanded: $showIgnored) {
+                            ForEach(grouped.ignoredOutside) { OutsideSessionRow(session: $0) }
                         }
                     }
                 }
@@ -181,8 +192,8 @@ struct SessionsView: View {
                             if s.state != "blocked" { DismissQuestionButton { dismiss(s) } }
                         }
                         if let w = s.waitsFor { Text(w).font(.footnote).foregroundStyle(.primary).lineLimit(2) }
-                    } else if s.offersArchive && !s.working {
-                        StatusChip(text: "Needs you", status: .needsYou)
+                    } else if s.canBeArchived {
+                        TintChip(text: "Can be archived", foreground: Brand.teal, background: Brand.teal.opacity(0.12))
                     }
                     if (!needs && s.working) || limit != nil || landing != nil {
                         FlowLayout {
@@ -282,4 +293,5 @@ struct SessionsView: View {
 private struct SessionsLoad {
     var sessions: [SessionInfo]
     var factories: [Factory]
+    var outside: [OutsideSession] = []
 }

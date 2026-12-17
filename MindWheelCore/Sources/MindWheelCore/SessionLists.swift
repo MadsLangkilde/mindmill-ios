@@ -34,7 +34,7 @@ public extension SessionGroups {
     /// The row's quiet line: its state when it isn't plain, the factory it comes from, where it started, when, and how
     /// many messages.
     static func subtitle(_ s: SessionInfo, updated: String) -> String {
-        let state = (s.needsYou || ["working", "idle"].contains(s.state) || s.state.isEmpty) ? "" : stateTitle(s.state)
+        let state = (s.needsYou || s.canBeArchived || ["working", "idle"].contains(s.state) || s.state.isEmpty) ? "" : stateTitle(s.state)
         return [state, s.factoryText.map { "Factory: \($0)" } ?? "", originTitle(s.origin) ?? "", updated, s.count > 0 ? "\(s.count) messages" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }

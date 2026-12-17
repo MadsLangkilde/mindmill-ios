@@ -39,6 +39,9 @@ struct ConnectionView: View {
                 Text("Picking a project on the phone also makes it current on the Mac.")
             }
             LinksSettingSection()
+            Section("Home") {
+                Button { navigate(.customiseHome) } label: { Label("Customise Home", systemImage: "slider.horizontal.3") }
+            }
             Section("Voice") {
                 Toggle("Keyless only (never the API engine)", isOn: Binding(get: { app.settings.keylessOnly }, set: { v in app.updateSettings { $0.keylessOnly = v } }))
                 Toggle("Loudspeaker when nothing is connected", isOn: Binding(get: { app.settings.speaker }, set: { v in app.updateSettings { $0.speaker = v } }))
@@ -46,7 +49,7 @@ struct ConnectionView: View {
                 Button { navigate(.voiceSettings) } label: { Label("Voice API on the Mac", systemImage: "key") }
             }
         }
-        .navigationTitle("Connection")
+        .navigationTitle("Settings")
         .confirmationDialog("Remove \(removing?.macName ?? "this Mac")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let m = removing { app.removeMac(m.fingerprint) }; removing = nil }

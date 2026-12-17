@@ -117,3 +117,55 @@ final class FactoryBoardTests: XCTestCase {
         XCTAssertTrue(FactoryControls.mergeMessage(pr: 17, main: "main").hasPrefix("I approve pull request #17: merge it into main now"))
     }
 }
+
+final class FactoryFinishTests: XCTestCase {
+    private let json = #"""
+    {"factory":{"id":"f","name":"F","status":"running"},"lanes":[
+     {"id":"review","title":"In review","count":2,"cards":[{"workItem":7,"title":"A","lane":"review","canFinish":true,"session":"s"},
+                                                          {"workItem":8,"title":"B","lane":"review"}]},
+     {"id":"needsYou","title":"Needs you","count":1,"cards":[{"workItem":9,"title":"C","lane":"needsYou","waits":{"kind":"blocked","text":"x"}}]},
+     {"id":"done","title":"Done","count":1,"cards":[{"workItem":1,"title":"Z","lane":"done"}]}]}
+    """#
+
+    func testCanFinishAndTheCardMovesToDoneAtOnce() {
+        let b = FactoryBoard.parse(parseJSONObject(json)!)
+        XCTAssertTrue(b.card(7)!.canFinish)
+        XCTAssertFalse(b.card(8)!.canFinish)
+        let moved = FactoryFinish.applying([7, 9], to: b)
+        XCTAssertEqual(moved.lane("done")?.cards.map(\.workItem), [9, 7, 1])
+        XCTAssertEqual(moved.lane("done")?.count, 3)
+        XCTAssertEqual(moved.lane("review")?.count, 1)
+        XCTAssertNil(moved.card(9)?.waits)
+        XCTAssertEqual(FactoryFinish.unsettled([7, 1, 42], board: b), [7])
+        XCTAssertEqual(FactoryFinish.params(factory: "f", workItem: 7).int("work_item"), 7)
+    }
+
+    func testAWaitChangesItsSignatureWhenItChanges() {
+        let a = FactoryBoard.Waits(kind: "review", text: "Look", pr: FactoryBoard.ReviewPR(number: 3, url: nil, title: "t"))
+        var b = a
+        XCTAssertEqual(a.signature, b.signature)
+        b.text = "Look again"
+        XCTAssertNotEqual(a.signature, b.signature)
+    }
+}
+
+final class NeedsYouTextTests: XCTestCase {
+    func testLongQuestionsFold() {
+        XCTAssertFalse(NeedsYouText.isLong("Which database?"))
+        XCTAssertTrue(NeedsYouText.isLong("a\nb\nc\nd\ne"))
+        XCTAssertTrue(NeedsYouText.isLong(String(repeating: "word ", count: 80)))
+    }
+
+    func testTheQuestionWithoutItsOptions() {
+        let q = NeedsYouText.question("Pick a logo.\n\n```choices\nA (Recommended)\nB\n```")
+        XCTAssertEqual(q, "Pick a logo.")
+    }
+
+    func testPictureAndPageLinksOpenThePreviews() {
+        XCTAssertTrue(NeedsYouText.opensPreviews(URL(string: "file:///tmp/a.png")!, hasPreviews: true))
+        XCTAssertTrue(NeedsYouText.opensPreviews(URL(string: "mockups/b.html")!, hasPreviews: true))
+        XCTAssertFalse(NeedsYouText.opensPreviews(URL(string: "https://example.com/c.png")!, hasPreviews: true))
+        XCTAssertFalse(NeedsYouText.opensPreviews(URL(string: "file:///tmp/a.png")!, hasPreviews: false))
+        XCTAssertFalse(NeedsYouText.opensPreviews(URL(string: "file:///tmp/a.txt")!, hasPreviews: true))
+    }
+}

@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Ask MindWheel, or a new session: what it can do and some things to try. Nothing is made until the user writes or
 /// says something; then `session.new` starts a session with it as the first message, in the mode's space and the
-/// phone's project, and the session opens in place of this screen. In Plan it is an assistant session, which can do
+/// phone's project, and the conversation carries on right here, on the same screen (live voice too); "Open full
+/// screen" opens it as the session's own screen. In Plan it is an assistant session, which can do
 /// anything MindWheel can; with `factory` (asked from a factory's screen) a Build session about that factory, in its
 /// scope. `ask`: a question, listed apart from the work. Incognito can be switched on before anything is written.
 struct NewSessionView: View {
@@ -15,8 +16,12 @@ struct NewSessionView: View {
     var factoryName: String?
     @State private var incognito = false
     @State private var starting = false
+    /// The first message, shown as sent while the session is being made.
+    @State private var sending: String?
     @State private var draft = ""
     @State private var pastes: [PastedText] = []
+    /// The session started here, carried on in place.
+    @State private var started: (id: String, title: String)?
 
     private static let planExamples = ["What needs me today?", "Start my next meeting on the Mac and transcribe it",
                                        "Make a factory for the bugs in this project", "What did we decide about login?"]
@@ -31,6 +36,18 @@ struct NewSessionView: View {
     private var scope: String? { factory != nil ? nil : app.currentScope }
 
     var body: some View {
+        if let started {
+            InPlaceSession(id: started.id, title: started.title) { replaceScreen(.sessionChat(id: started.id, title: started.title)) }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+        } else {
+            starter
+        }
+    }
+
+    private var title: String { factory != nil ? (factoryName ?? "Ask about the factory") : question ? "Ask MindWheel" : "New session" }
+
+    @ViewBuilder private var starter: some View {
         let brain = app.connection.lastHello?.brain ?? "Claude"
         let locked = app.sendLock != nil
         let live = LiveChatTarget.newSession(params: spec.params(message: nil, scope: scope))
@@ -54,6 +71,10 @@ struct NewSessionView: View {
                                 .disabled(starting || locked)
                         }
                     }
+                    if let sending {
+                        UserMessage(item: ChatItem(id: 0, role: "user", text: sending, pending: true))
+                    }
+                    LiveSaid(target: live)
                     if starting {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting the session…").font(.subheadline).foregroundStyle(.secondary) }
                     }
@@ -61,16 +82,20 @@ struct NewSessionView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(spacing: 8) {
-                LiveChatPanel(target: live)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if app.live.here(live) != nil { LiveVoiceOverlay(target: live) }
+            }
+            if app.live.here(live) == nil {
                 Composer(placeholder: placeholder, enabled: !starting, live: live, liveStarted: { opened($0, "New session") },
                          slash: SlashSource(session: nil, scope: app.currentScope), draft: $draft, pastes: $pastes) { start($0, pastes: $1) }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.bar)
         }
-        .navigationTitle(factory != nil ? (factoryName ?? "Ask about the factory") : question ? "Ask MindWheel" : "New session")
+        .animation(.easeInOut(duration: 0.28), value: app.live.here(live) != nil)
+        .onAppear { takeHandoff(live) }
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -105,11 +130,14 @@ struct NewSessionView: View {
         let text = PastedText.message(typed: typed, pastes: pastes)
         guard !starting else { return }
         starting = true
+        let shown = pastes.isEmpty ? text : PastedText.display(typed: typed, pastes: pastes)
+        sending = shown
         Task {
-            defer { starting = false }
+            defer { starting = false; sending = nil }
             do {
                 let r = try await app.call("session.new", spec.params(message: text, scope: scope))
                 guard let id = r.text("id") else { throw RemoteError(ErrorCode.failed, "The Mac didn't start a session.") }
+                app.chats.model(id).adopt(shown, state: .sent, spoken: false)
                 opened(id, String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "").prefix(60).description)
             } catch {
                 if !typed.isEmpty { draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? typed : typed + "\n" + draft }
@@ -119,8 +147,68 @@ struct NewSessionView: View {
         }
     }
 
+    /// What Home's Ask MindWheel card handed over: send it, or start talking.
+    private func takeHandoff(_ live: LiveChatTarget) {
+        guard let h = app.askHandoff else { return }
+        app.askHandoff = nil
+        switch h {
+        case .text(let t): start(t)
+        case .voice: app.live.start(live) { opened($0, "New session") }
+        }
+    }
+
     private func opened(_ id: String, _ title: String) {
         app.bumpRefresh()
-        replaceScreen(.sessionChat(id: id, title: title))
+        withAnimation(.easeInOut(duration: 0.25)) { started = (id, title) }
+    }
+}
+
+/// A session started on another screen, carried on there: its chat, with Open full screen for the session's own
+/// screen.
+struct InPlaceSession: View {
+    @Environment(AppModel.self) private var app
+    let id: String
+    let title: String
+    let openFull: () -> Void
+
+    var body: some View {
+        let chat = app.chats.model(id)
+        ChatPane(chat: chat) { s in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if s?.incognito == true { Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
+                Text(chat.log.title ?? title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(action: openFull) { Label("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+        .modifier(KeepQuestion(id: id, chat: chat))
+    }
+}
+
+/// What was said in live voice before its new session exists: the phone's own words on their way, or the voice
+/// API's conversation so far.
+struct LiveSaid: View {
+    @Environment(AppModel.self) private var app
+    let target: LiveChatTarget
+
+    var body: some View {
+        switch app.live.here(target) {
+        case .phone:
+            ForEach(app.live.chat.unconfirmed) { item in
+                if item.role == "user" {
+                    UserMessage(item: item)
+                } else {
+                    Text(item.text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        case .api:
+            ForEach(app.voice.bubbles.filter { $0.final && ($0.role == "user" || $0.isAssistant) }) { b in
+                SaidBubble(role: b.role == "user" ? "user" : "assistant", text: b.text)
+            }
+        case nil:
+            EmptyView()
+        }
     }
 }

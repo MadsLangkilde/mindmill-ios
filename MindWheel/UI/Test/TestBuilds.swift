@@ -21,13 +21,16 @@ final class TestBuilds {
     private(set) var problems: [String: BuildProblem] = [:]
     /// The Test screen's "Build from" per scope.
     var buildFrom = BuildFromPicks()
+    /// The last `test.sources` answer per scope, shown at once (as being checked) the next time Test opens.
+    private(set) var sourcesCache: [String: TestSources] = [:]
     /// Test is on screen: its cards show how builds go, so no notice repeats it.
     @ObservationIgnored var screenVisible = false
     @ObservationIgnored private var askedAt: [String: Date] = [:]
     @ObservationIgnored private var mac: String?
 
     /// Nothing of another Mac's builds may show for this one.
-    private func follow(_ app: AppModel) {
+    private func follow(_ app: AppModel?) {
+        guard let app else { return }
         let now = app.connection.active?.fingerprint
         guard now != mac else { return }
         mac = now
@@ -36,6 +39,7 @@ final class TestBuilds {
         problems = [:]
         askedAt = [:]
         buildFrom.clear()
+        sourcesCache = [:]
     }
 
     func deliveries(scope: String?) -> [Delivery] { list.of(scope: scope).filter(\.isForThisPhone) }
@@ -58,11 +62,23 @@ final class TestBuilds {
         do {
             let s = TestSources.parse(try await app.call("test.sources", jsonOf(("scope", scope)), timeout: 60))
             buildFrom.reconcile(scope, s)
+            sourcesCache[scope ?? ""] = s
             return s
         } catch let e as RemoteError where e.isMissingOnMac {
             buildFrom.reconcile(scope, .missing)
+            sourcesCache[scope ?? ""] = .missing
             return .missing
         }
+    }
+
+    func cachedSources(scope: String?) -> TestSources? {
+        follow(nil)
+        return sourcesCache[scope ?? ""]
+    }
+
+    /// Removes builds the user asked to delete together, each as `remove` does.
+    func remove(_ app: AppModel, all: [Delivery]) async {
+        for d in all { await remove(app, d) }
     }
 
     /// A `test.delivery` event: true when a notice about it would repeat what Test shows or the phone asked for.

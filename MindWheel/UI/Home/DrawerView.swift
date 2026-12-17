@@ -1,8 +1,8 @@
 import MindWheelCore
 import SwiftUI
 
-/// The app's navigation: Plan | Build, the mode's places as the Mac's sidebar has them, New session, the mode's
-/// sessions (those that need you first), the brain's usage, then the project and the Mac.
+/// The app's navigation, most important first: the Mac and project on one row; Home, Sessions, Factories, Testing;
+/// the sessions that matter now (those that need you, then working, then recent); a quiet More, folded; Settings.
 struct DrawerContent: View {
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
@@ -12,6 +12,7 @@ struct DrawerContent: View {
     @State private var loadError: String?
     @State private var inbox: Int?
     @State private var tick = 0
+    @State private var moreOpen = false
 
     private var mode: Mode { navigator.state.mode }
     private var kb: Set<String> { Set(app.connection.lastHello?.sections ?? []) }
@@ -20,47 +21,21 @@ struct DrawerContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 10) {
-                    BrandMark(size: 28)
-                    Text("MindWheel").font(.title2.weight(.semibold))
+                HStack(alignment: .center, spacing: 6) {
+                    BrandMark(size: 26).padding(.leading, 10)
+                    MacPicker(compact: true) { go($0) }
+                    ScopePicker(compact: true) { go($0) }
                 }
-                .padding(.leading, 12)
-                .padding(.vertical, 6)
-                ModeSwitch(mode: mode, badges: Dictionary(uniqueKeysWithValues: Mode.allCases.map {
-                    ($0, DrawerModel.modeBadge(app.structure.sections($0), mode: $0, inbox: knownInbox))
-                })) { navigator.switchMode($0) }
-                .padding(.bottom, 6)
-                places
-                Divider().padding(.vertical, 8).padding(.horizontal, 12)
-                DrawerRow(title: "New session", symbol: "plus", selected: isNewSessionOnTop) {
-                    navigator.openFromDrawer(navigator.state.top.newSessionFrom(mode: mode, ask: false))
+                .padding(.bottom, 8)
+                main
+                sessionsHeader
+                sessionRows
+                more
+                DrawerRow(title: "Settings", symbol: "gearshape", selected: isRoot(.connection)) {
+                    navigator.select(.connection)
                     close()
                 }
-                HStack {
-                    Text("\(mode.title) sessions").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button("All") {
-                        navigator.select(.sessions(space: mode.rawValue, filter: nil))
-                        close()
-                    }
-                    .font(.subheadline.weight(.medium))
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 2)
-                sessionRows
-                if let u = app.usage {
-                    Divider().padding(.vertical, 8).padding(.horizontal, 12)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(u.brain) usage").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                        UsageSummary(usage: u)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 4)
-                }
-                Divider().padding(.vertical, 8).padding(.horizontal, 12)
-                ScopePicker { go($0) }
-                MacPicker { go($0) }
+                .padding(.top, 8)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 12)
@@ -70,33 +45,78 @@ struct DrawerContent: View {
         .task(id: app.connection.lastHello?.name) { await MeetingNotesAvailability.shared.probe(app) }
     }
 
-    private var isNewSessionOnTop: Bool {
-        if case .newSession = navigator.state.top { return true }
-        return false
-    }
+    private func isRoot(_ r: Route) -> Bool { navigator.state.place.root == r && !navigator.state.canGoUp }
 
     private func go(_ r: Route) {
         navigator.go(r)
         close()
     }
 
-    @ViewBuilder private var places: some View {
-        let sections = app.structure.sections(mode)
-        let list = DrawerModel.destinations(sections, meetingNotes: MeetingNotesAvailability.shared.supported(app) == true)
-        ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
-            if let g = s.group, g != (i > 0 ? list[i - 1].group : nil) {
-                Text(g).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .padding(.leading, 16).padding(.top, 14).padding(.bottom, 4)
-                    .accessibilityAddTraits(.isHeader)
+    @ViewBuilder private var main: some View {
+        let waiting = (knownSessions ?? []).filter(\.needsYou).count
+        let factories = Mode.allCases.map { m in app.structure.sections(m).first { $0.id == "factories" }?.needsYou ?? 0 }.max() ?? 0
+        DrawerRow(title: "Home", symbol: "house", selected: isRoot(.home)) { open(.home, in: .plan) }
+        DrawerRow(title: "Sessions", symbol: "bubble.left.and.bubble.right", badge: waiting,
+                  selected: isRoot(.sessions(space: mode.rawValue, filter: nil))) { open(.sessions(space: mode.rawValue, filter: nil)) }
+        DrawerRow(title: "Factories", symbol: "building.2", badge: factories, selected: isRoot(.factories)) { open(.factories) }
+        DrawerRow(title: "Testing", symbol: "testtube.2", selected: isRoot(.test)) { open(.test) }
+    }
+
+    private var sessionsHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Sessions").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("All sessions") { open(.sessions(space: mode.rawValue, filter: nil)) }
+                .font(.subheadline.weight(.medium))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 2)
+    }
+
+    /// Everything else, folded: both modes' other places, each opening in its own mode, then the phone's own.
+    @ViewBuilder private var more: some View {
+        let places = DrawerModel.more(plan: app.structure.sections(.plan), build: app.structure.sections(.build),
+                                      meetingNotes: MeetingNotesAvailability.shared.supported(app) == true)
+        let waiting = places.reduce(0) { $0 + DrawerModel.badge($1.section, mode: $1.mode, inbox: knownInbox) }
+        VStack(alignment: .leading, spacing: 2) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { moreOpen.toggle() } } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "ellipsis").frame(width: 24)
+                    Text("More").font(.body.weight(.medium))
+                    Spacer(minLength: 4)
+                    if !moreOpen { AttentionBadge(count: waiting) }
+                    Image(systemName: "chevron.right").imageScale(.small).rotationEffect(.degrees(moreOpen ? 90 : 0))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            let route = s.id == "more" ? Route.more : s.route(mode: mode, kbSections: kb)
-            let badge = DrawerModel.badge(s, mode: mode, inbox: knownInbox)
-            DrawerRow(title: s.title, symbol: s.id == "more" ? "ellipsis" : sectionSymbol(s), badge: badge,
-                      selected: navigator.state.place.root == route && !navigator.state.canGoUp) {
-                navigator.select(route)
-                close()
+            .buttonStyle(.plain)
+            .accessibilityLabel(moreOpen ? "More, open" : "More, folded")
+            if moreOpen {
+                ForEach(places, id: \.section.id) { p in
+                    let route = p.section.route(mode: p.mode, kbSections: kb)
+                    DrawerRow(title: p.section.title, symbol: sectionSymbol(p.section), badge: DrawerModel.badge(p.section, mode: p.mode, inbox: knownInbox),
+                              selected: mode == p.mode && isRoot(route), quiet: true) { open(route, in: p.mode) }
+                }
+                DrawerRow(title: "Skills and tools", symbol: "puzzlepiece.extension", selected: isRoot(.skillsTools()), quiet: true) { open(.skillsTools()) }
+                DrawerRow(title: "Network", symbol: "person.2.wave.2", selected: isRoot(.network), quiet: true) { open(.network) }
+                DrawerRow(title: "Everything else", symbol: "square.grid.2x2", selected: isRoot(.more), quiet: true) { open(.more) }
             }
         }
+        .padding(.top, 10)
+    }
+
+    /// Opens `route` as a place, in `mode` when given (the place belongs to that mode's sidebar).
+    private func open(_ route: Route, in target: Mode? = nil) {
+        if let target, target != mode {
+            navigator.open(route, in: target)
+        } else {
+            navigator.select(route)
+        }
+        close()
     }
 
     private var sessionsKey: String { "drawer.sessions|\(app.currentScope ?? "")" }
@@ -107,7 +127,7 @@ struct DrawerContent: View {
 
     @ViewBuilder private var sessionRows: some View {
         let sessions = knownSessions
-        let shown = DrawerModel.sessions(sessions ?? [], mode: mode)
+        let shown = DrawerModel.drawerSessions(sessions ?? [])
         if sessions == nil, let loadError {
             Text(loadError).font(.footnote).foregroundStyle(Brand.needsYou).padding(.horizontal, 16).padding(.top, 4)
         } else if sessions == nil {
@@ -117,7 +137,7 @@ struct DrawerContent: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 4)
         } else if shown.isEmpty {
-            Text("No \(mode.title) sessions yet.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 4)
+            Text("No sessions yet.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 4)
         }
         ForEach(shown) { s in
             DrawerSessionRow(session: s, open: isOpen(s)) {
@@ -170,19 +190,21 @@ struct DrawerRow: View {
     let symbol: String
     var badge = 0
     var selected = false
+    /// In More: smaller and quieter than the main places.
+    var quiet = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: symbol).frame(width: 24)
-                Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(quiet ? .subheadline : .body.weight(.medium)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 AttentionBadge(count: badge)
             }
-            .foregroundStyle(selected ? Brand.teal : .primary)
+            .foregroundStyle(selected ? Brand.teal : quiet ? .secondary : .primary)
             .padding(.horizontal, 16)
-            .frame(minHeight: 48)
+            .frame(minHeight: quiet ? 40 : 48)
             .background(selected ? Brand.teal.opacity(0.14) : .clear, in: Capsule())
             .contentShape(Capsule())
         }
@@ -201,16 +223,10 @@ struct DrawerSessionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Group {
-                    if session.needsYou {
-                        Circle().fill(Brand.needsYou).frame(width: 10, height: 10)
-                    } else if session.busy || session.state == "working" {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "bubble.left").imageScale(.small)
-                    }
-                }
-                .frame(width: 24)
+                Circle()
+                    .fill(session.needsYou ? Brand.needsYou : session.working ? Brand.running : Color.secondary.opacity(0.45))
+                    .frame(width: 8, height: 8)
+                    .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         if session.incognito { Image(systemName: "eye.slash").imageScale(.small).accessibilityLabel("Incognito") }
@@ -219,10 +235,8 @@ struct DrawerSessionRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
-                    let status = DrawerModel.status(session)
-                    if !status.isEmpty {
-                        Text(status).font(.caption).lineLimit(2).foregroundStyle(session.needsYou ? Brand.needsYou : .secondary)
-                    }
+                    Text(DrawerModel.stateLine(session)).font(.caption).lineLimit(1)
+                        .foregroundStyle(session.needsYou ? Brand.needsYou : session.canBeArchived ? Brand.teal : .secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -311,8 +325,27 @@ private struct PickerRowLabel: View {
     let heading: String
     let value: String
     var detail: String?
+    /// Half of the drawer's top row: the value only, beside the other picker.
+    var compact = false
 
     var body: some View {
+        if compact {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).imageScale(.small).foregroundStyle(.secondary)
+                Text(value).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        } else {
+            full
+        }
+    }
+
+    private var full: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
@@ -336,6 +369,7 @@ private struct PickerRowLabel: View {
 /// too" a pick also makes it the Mac's current one.
 struct ScopePicker: View {
     @Environment(AppModel.self) private var app
+    var compact = false
     let go: (Route) -> Void
 
     var body: some View {
@@ -377,7 +411,7 @@ struct ScopePicker: View {
                     }
                 }
             } label: {
-                PickerRowLabel(symbol: "folder", heading: "Project", value: label)
+                PickerRowLabel(symbol: "folder", heading: "Project", value: label, compact: compact)
             }
             .accessibilityLabel("Project: \(label). Change project")
         }
@@ -387,6 +421,7 @@ struct ScopePicker: View {
 /// The Mac the phone talks to and its connection; the menu switches Macs, pairs another or manages them.
 struct MacPicker: View {
     @Environment(AppModel.self) private var app
+    var compact = false
     let go: (Route) -> Void
 
     var body: some View {
@@ -394,7 +429,7 @@ struct MacPicker: View {
         if let active = pairings.active {
             let status = MacStatus.text(active, isActive: true, app.connection.state)
             if pairings.macs.count < 2 {
-                Button { go(.connection) } label: { PickerRowLabel(symbol: "laptopcomputer", heading: "Mac", value: active.macName, detail: status) }
+                Button { go(.connection) } label: { PickerRowLabel(symbol: "laptopcomputer", heading: "Mac", value: active.macName, detail: status, compact: compact) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Mac: \(active.macName), \(status). Switch Mac")
             } else {
@@ -413,7 +448,7 @@ struct MacPicker: View {
                         Button { go(.connection) } label: { Label("Manage Macs…", systemImage: "gearshape") }
                     }
                 } label: {
-                    PickerRowLabel(symbol: "laptopcomputer", heading: "Mac", value: active.macName, detail: status)
+                    PickerRowLabel(symbol: "laptopcomputer", heading: "Mac", value: active.macName, detail: status, compact: compact)
                 }
                 .accessibilityLabel("Mac: \(active.macName), \(status). Switch Mac")
             }

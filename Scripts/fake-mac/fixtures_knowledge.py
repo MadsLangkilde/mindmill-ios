@@ -164,6 +164,9 @@ def answer(method, p):
     if method == "facts.proposed":
         return {"entries": [_summary(e) for e in PROPOSED]}, []
     if method in ("inbox.approve", "inbox.reject"):
+        note = (p.get("note") or "").strip() if method == "inbox.approve" else ""
+        if "fail" in note.lower():
+            raise fixtures.Failure("failed", "Claude couldn't work the note in, so nothing was added. Try again or add it without the note.")
         for eid in p.get("ids") or []:
             for lst in SUGGESTIONS.values():
                 lst[:] = [x for x in lst if x["id"] != eid]
@@ -173,7 +176,7 @@ def answer(method, p):
                 if method == "inbox.approve":
                     e = dict(e, id=eid.replace("/inbox/", "/facts/"), section="facts")
                     ENTRIES.insert(0, e)
-        return {"done": True}, []
+        return ({"done": True, "_delay": 4} if note else {"done": True}), []
     if method == "entry.get":
         e = _find(p.get("id"))
         if not e:

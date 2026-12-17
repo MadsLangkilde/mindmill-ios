@@ -48,6 +48,12 @@ public struct VoiceConfig: Equatable, Sendable {
         followsPhone ? device : Locale(identifier: language)
     }
 
+    public static func locale(for language: String) -> Locale {
+        var c = VoiceConfig()
+        c.language = language
+        return c.locale()
+    }
+
     public var apiLabel: String { "\(providerName ?? provider ?? "Voice API") via the Mac" }
 
     /// Which voice a conversation uses: the Mac's voice API ("Google Gemini Live via the Mac") or the phone's own.
@@ -271,10 +277,10 @@ public final class KeylessVoiceMachine {
         listen()
     }
 
-    /// The detector heard something while the phone spoke: stop, and listen whether it is the user.
+    /// The detector heard something while the phone spoke: listen whether it is the user, still speaking. A noise
+    /// never interrupts; only recognised words do.
     public func soundWhileSpeaking() {
         guard state == .speaking else { return }
-        fx.stopSpeech()
         stopWatch()
         state = .checking
         listen()
@@ -319,6 +325,8 @@ public final class KeylessVoiceMachine {
 
     private func confirmBargeIn() {
         fx.cancelConfirmTimer()
+        if !lines.isEmpty { fx.stopSpeech() }
+        stopWatch()
         if let t = lines.first?.turn { drop(t) }
         lines.removeAll()
         if let t = order.first(where: { finished[$0] == nil }) { drop(t) }
@@ -332,7 +340,10 @@ public final class KeylessVoiceMachine {
         falseAlarms += 1
         silence()
         state = .speaking
-        sayAgain()
+        if !lines.isEmpty && !watching && falseAlarms < Self.maxFalseAlarms {
+            watching = true
+            fx.startBargeInWatch(strict: true)
+        }
         drain()
         settle()
     }
@@ -380,8 +391,14 @@ public final class KeylessVoiceMachine {
     }
 
     private func speakLine(_ line: Line) {
-        if state == .checking || state == .paused {
+        if state == .paused {
             lines.append(line)
+            return
+        }
+        if state == .checking {
+            lines.append(line)
+            if let t = line.turn { spokeIn.insert(t) }
+            fx.speak(line.text, id: line.id)
             return
         }
         if state != .speaking {
@@ -581,6 +598,10 @@ public protocol VoiceRemote: AnyObject {
 public protocol DeviceEvents: AnyObject {
     func partial(_ text: String)
     func heard(_ text: String)
+    /// The recogniser really gets the microphone's audio now (or no longer).
+    func listeningReady(_ ready: Bool)
+    /// How loud the microphone is, 0…1.
+    func inputLevel(_ level: Double)
     /// An utterance ended without words.
     func heardNothing()
     func utteranceDone(_ id: String)
@@ -588,6 +609,11 @@ public protocol DeviceEvents: AnyObject {
     func deviceProblem(_ message: String)
     func focusLost()
     func focusGained()
+}
+
+public extension DeviceEvents {
+    func listeningReady(_ ready: Bool) {}
+    func inputLevel(_ level: Double) {}
 }
 
 /// The phone's microphone and voice for the keyless engine.
@@ -687,6 +713,10 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
     public private(set) var conversation: String?
     public private(set) var paused = false
     public private(set) var config = VoiceConfig()
+    /// How loud the microphone is now, 0…1, for the voice overlay.
+    public private(set) var level: Double = 0
+    /// The locale to recognise and speak in, for the Mac's `voice.config` `language`.
+    @ObservationIgnored public var speechLocale: (_ macLanguage: String) -> Locale = { VoiceConfig.locale(for: $0) }
     /// Live voice in this work session: the voice API talks, the session works.
     public private(set) var session: String?
     /// Live voice for a new session: `session` is nil until the first request starts it (`voice.session`).
@@ -698,6 +728,9 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
     @ObservationIgnored public var onNewSessionFallback: ((_ spec: NewSessionSpec, _ why: String) -> Void)?
     /// Live voice for a new session started it (`voice.session`).
     @ObservationIgnored public var onSessionStarted: ((String) -> Void)?
+    /// The user's words, final, in a session's live voice: the Mac writes them into its transcript, and the session's
+    /// chat shows them at once until it has.
+    @ObservationIgnored public var onUserSaid: ((_ session: String, _ text: String) -> Void)?
 
     @ObservationIgnored private let remote: VoiceRemote
     @ObservationIgnored private let device: KeylessDevice
@@ -745,8 +778,9 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
             conversation = conv
             engine = VoiceConfig.engine(config: config, picked: picked, keylessOnly: keylessOnly)
             engineLabel = engine == .api ? config.apiLabel : VoiceConfig.onPhone
-            machine.language = LiveLanguage.of(config.language)
-            device.configure(rate: config.rate, locale: config.locale(), voiceHint: config.voice)
+            let locale = speechLocale(config.language)
+            machine.language = LiveLanguage.of(locale.identifier)
+            device.configure(rate: config.rate, locale: locale, voiceHint: config.voice)
             try device.begin()
             starting = false
             active = true
@@ -844,7 +878,10 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
                 partialText = text
             } else {
                 bubbles = transcribed(bubbles, role: role, text: text, final: final)
-                if role == "user" { partialText = "" }
+                if role == "user" {
+                    partialText = ""
+                    if final, let s = session, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { onUserSaid?(s, text) }
+                }
             }
         case "voice.state":
             if engine == .api {
@@ -907,6 +944,7 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
     }
 
     public func heardNothing() { machine.heardNothing() }
+    public func inputLevel(_ level: Double) { self.level = level }
     public func utteranceDone(_ id: String) { machine.utteranceDone(id) }
     public func userStartedTalking() { machine.soundWhileSpeaking() }
     public func deviceProblem(_ message: String) { notice = message }
@@ -991,7 +1029,7 @@ public final class VoiceConversation: DeviceEvents, KeylessEffects {
         engine = .keyless
         engineLabel = VoiceConfig.onPhone
         paused = false
-        machine.language = LiveLanguage.of(config.language)
+        machine.language = LiveLanguage.of(speechLocale(config.language).identifier)
         self.notice = notice
         if machine.state == .idle || machine.state == .paused { machine.start() }
         if !speech.isEmpty { machine.announce(speech) }

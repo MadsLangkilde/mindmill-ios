@@ -29,3 +29,24 @@ public struct Suggestion: Equatable, Sendable, Hashable, Identifiable {
         return o.objects("suggestions").compactMap(parse).filter { seen.insert($0.id).inserted }
     }
 }
+
+/// Adding suggestions: `inbox.approve` with `ids[]`, and for one suggestion a note Claude works in before it is added
+/// (which takes a while on the Mac). Dismissing: `inbox.reject` with `ids[]`.
+public enum SuggestionDecision {
+    /// Long enough for Claude to rewrite a suggestion with a note.
+    public static let noteTimeout: TimeInterval = 300
+
+    public static func note(_ text: String?) -> String? {
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+
+    public static func addTitle(note text: String?) -> String { note(text) == nil ? "Add" : "Add with Note" }
+
+    /// A note goes only with a single suggestion.
+    public static func approveParams(ids: [String], note text: String? = nil) -> JSONObject {
+        jsonOf(("ids", ids), ("note", ids.count == 1 ? note(text) : nil))
+    }
+
+    public static func rejectParams(ids: [String]) -> JSONObject { jsonOf(("ids", ids)) }
+}

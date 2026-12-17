@@ -58,3 +58,32 @@ final class TestingTests: XCTestCase {
         XCTAssertEqual(PushEnvironment.name(debug: true), "sandbox")
     }
 }
+
+final class TestScreenLogicTests: XCTestCase {
+    func testBuildIsLockedUntilBothAnswered() {
+        XCTAssertTrue(BuildLock.locked(sourcesFresh: false, statusFresh: true))
+        XCTAssertTrue(BuildLock.locked(sourcesFresh: true, statusFresh: false))
+        XCTAssertFalse(BuildLock.locked(sourcesFresh: true, statusFresh: true))
+    }
+
+    func testTheLineSaysWhatWillBeBuilt() {
+        let s = TestSources(localBranch: "main", sessions: [BuildSource(id: "s1", title: "Login fix", branch: "fix/login")],
+                            localTitle: "The latest main", localLatest: true)
+        XCTAssertEqual(BuildTargetLine.text(target: "MindWheel", picked: nil, sources: s), "Builds: MindWheel from the latest main")
+        XCTAssertEqual(BuildTargetLine.text(target: "MindWheel", picked: BuildSource(id: "s1", title: "x"), sources: s),
+                       "Builds: MindWheel from session “Login fix” on branch fix/login")
+        XCTAssertEqual(BuildTargetLine.from(picked: BuildSource(id: "gone", title: "Old"), sources: s), "the latest main")
+        XCTAssertEqual(BuildTargetLine.from(picked: nil, sources: TestSources(localBranch: "dev", sessions: [])), "the project's own copy on dev")
+    }
+
+    func testOlderBuildsNewestFirstAndBuildingOnesStay() {
+        var a = Delivery(id: "a", target: "app", kind: "url", title: "A"); a.created = 100
+        var b = Delivery(id: "b", target: "app", kind: "url", title: "B", state: "building"); b.created = 300
+        var c = Delivery(id: "c", target: "app", kind: "url", title: "C"); c.created = 200
+        let d = Delivery(id: "d", target: "web", kind: "url", title: "D")
+        let older = OlderBuilds.of(target: "app", deliveries: [a, b, c, d], shown: "c")
+        XCTAssertEqual(older.map(\.id), ["b", "a"])
+        XCTAssertEqual(OlderBuilds.deletable(older).map(\.id), ["a"])
+        XCTAssertEqual(OlderBuilds.title(2), "Older builds · 2")
+    }
+}

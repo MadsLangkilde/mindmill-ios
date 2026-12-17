@@ -14,6 +14,8 @@ final class FactoryBoardSource {
     private(set) var queueing: [Int: Bool] = [:]
     /// Review decisions on their way, until the board has loaded again (work item → decision).
     private(set) var reviewing: [Int: FactoryReview.Decision] = [:]
+    /// Cards being moved to Done by hand, shown there until the board says where they are.
+    private(set) var finishing: Set<Int> = []
     @ObservationIgnored private let reloads = Reloads()
     @ObservationIgnored private var refreshNext = false
     @ObservationIgnored private let changes = Coalesce(every: 3)
@@ -21,7 +23,7 @@ final class FactoryBoardSource {
     init(id: String) { self.id = id }
 
     /// The board with the queue changes on their way.
-    var shown: FactoryBoard? { board.map { FactoryQueue.applying(queueing, to: $0) } }
+    var shown: FactoryBoard? { board.map { FactoryFinish.applying(finishing, to: FactoryQueue.applying(queueing, to: $0)) } }
 
     func load(_ app: AppModel, refresh: Bool = false) async {
         if refresh { refreshNext = true }
@@ -37,6 +39,7 @@ final class FactoryBoardSource {
                 let b = FactoryBoard.parse(o.data)
                 board = b
                 queueing = FactoryQueue.unsettled(queueing, board: b)
+                finishing = FactoryFinish.unsettled(finishing, board: b)
                 failure = nil
             } else {
                 failure = o.speech.isEmpty ? "The Mac couldn't show this factory's board." : o.speech
@@ -77,6 +80,20 @@ final class FactoryBoardSource {
         await load(app)
     }
 
+    /// Moves a card stuck in In review or Needs you to Done (`factory.item.done`): it shows there at once, and what
+    /// the Mac did goes in the notice line.
+    func finish(_ app: AppModel, workItem: Int) async {
+        finishing.insert(workItem)
+        let o = await app.runAndReport(FactoryFinish.action, FactoryFinish.params(factory: id, workItem: workItem))
+        if let o, o.ok {
+            let text = o.data.string("text") ?? o.speech
+            app.show(text.isEmpty ? "#\(workItem) is done." : text)
+        } else {
+            finishing.remove(workItem)
+        }
+        await load(app)
+    }
+
     /// Answers a review request: what it is doing shows at once, then the Mac's answer in the notice bar.
     func review(_ app: AppModel, workItem: Int, decision: FactoryReview.Decision, note: String? = nil) async -> ActionOutcome? {
         guard let p = FactoryReview.params(factory: id, workItem: workItem, decision: decision, note: note) else { return nil }
@@ -110,7 +127,7 @@ struct FactoryBoardView: View {
                     HowItWorks(board: b)
                     layoutPicker
                     if asList {
-                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue, review: review) }
+                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish) }
                     } else {
                         lanes(b)
                     }
@@ -142,6 +159,10 @@ struct FactoryBoardView: View {
         }
     }
 
+    private var finish: CardFinish {
+        CardFinish(pending: source.finishing) { c in Task { await source.finish(app, workItem: c.workItem) } }
+    }
+
     private var review: CardReview {
         CardReview(features: app.features, pending: source.reviewing) { c, decision, note in
             let o = await source.review(app, workItem: c.workItem, decision: decision, note: note)
@@ -158,6 +179,9 @@ struct FactoryBoardView: View {
             FactoryControlButtons(status: b.status, pending: pending) { run($0, jsonOf(("factory", b.id))) } extra: {
                 if app.quickWork {
                     Button { navigate(.newTask(factory: b.id)) } label: { Label("Add tasks", systemImage: "plus") }
+                }
+                Button { navigate(.newSession(space: "build", factory: b.id, factoryName: b.name)) } label: {
+                    Label("Ask about it", systemImage: "bubble.left.and.text.bubble.right")
                 }
             }
         }
@@ -194,7 +218,7 @@ struct FactoryBoardView: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(b.lanes) { lane in
-                    LaneBody(lane: lane, open: open(b), queue: queue, review: review)
+                    LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish)
                         .padding(10)
                         .background(Brand.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                         .containerRelativeFrame(.horizontal) { w, _ in min(276, w - 24) }
@@ -341,6 +365,7 @@ private struct LaneBody: View {
     let open: (FactoryBoard.Card) -> Void
     let queue: CardQueue
     let review: CardReview
+    var finish = CardFinish()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -354,17 +379,46 @@ private struct LaneBody: View {
             if lane.cards.isEmpty {
                 Text(lane.empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 4)
             }
-            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue, review: review) { open(c) } }
+            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue, review: review, finish: finish) { open(c) } }
             if lane.more > 0 { Text(verbatim: "and \(lane.more) more").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 
+/// Move to Done on a card stuck in In review or Needs you (`canFinish`), and which are on their way.
+struct CardFinish {
+    var pending: Set<Int> = []
+    var run: (FactoryBoard.Card) -> Void = { _ in }
+}
+
+/// "Move to Done", with a spinner while the Mac moves it.
+struct FinishButton: View {
+    let card: FactoryBoard.Card
+    let finish: CardFinish
+    var compact = false
+
+    var body: some View {
+        if finish.pending.contains(card.workItem) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Moving to Done…").font(.footnote).foregroundStyle(.secondary)
+            }
+        } else if card.canFinish {
+            Button { finish.run(card) } label: { Label("Move to Done", systemImage: "checkmark.circle") }
+                .buttonStyle(.bordered)
+                .controlSize(compact ? .small : .regular)
+                .accessibilityHint("Its code is merged or nothing more is needed: the work item goes to Done.")
+        }
+    }
+}
+
 private struct BoardCard: View {
+    private var hidden: HiddenWaits { HiddenWaits.shared }
     let card: FactoryBoard.Card
     let queue: CardQueue
     let review: CardReview
+    var finish = CardFinish()
     let open: () -> Void
 
     var body: some View {
@@ -408,10 +462,11 @@ private struct BoardCard: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("#\(c.workItem) \(c.title)" + (needs ? ", needs you" : "") + (c.queued ? ", queued" : ""))
-            if let w = c.waits, FactoryReview.answerable(w, features: review.features) {
+            if let w = c.waits, FactoryReview.answerable(w, features: review.features), !hidden.hides(card: c) {
                 ReviewButtons(waits: w, pending: review.pending[c.workItem], compact: true) { await review.run(c, $0, $1) }
             }
             if let p = c.waits?.shownPreviews { PreviewsButton(previews: p).controlSize(.small) }
+            if c.canFinish || finish.pending.contains(c.workItem) { FinishButton(card: c, finish: finish, compact: true) }
             if let choice { QueueButton(choice: choice, pending: queue.pending[c.workItem]) { queue.run(c, choice) } }
         }
         .padding(10)
@@ -552,22 +607,33 @@ struct FactoryItemView: View {
             if let lane, !lane.caption.isEmpty { Text(lane.caption).font(.footnote).foregroundStyle(.secondary) }
             if busy { ProgressView().progressViewStyle(.linear) }
         }
-        if let w = c.waits, w.isReview {
-            ReviewCard(waits: w, answerable: FactoryReview.answerable(w, features: app.features)) {
+        if let w = c.waits, w.isReview, !HiddenWaits.shared.hides(card: c) {
+            ReviewCard(waits: w, answerable: FactoryReview.answerable(w, features: app.features),
+                       notNow: { HiddenWaits.shared.hide(card: c) }) {
                 ReviewButtons(waits: w, pending: source.reviewing[c.workItem]) { decision, note in
                     let o = await source.review(app, workItem: c.workItem, decision: decision, note: note)
                     if let o, let s = FactoryReview.session(o) { navigate(.sessionChat(id: s, title: "Review: \(c.title)")) }
                     return o?.ok == true
                 }
             }
-        } else if let w = c.waits {
+        } else if let w = c.waits, !w.isReview, !HiddenWaits.shared.hides(card: c) {
             WaitsCard(waits: w, card: c, busy: busy, lock: w.kind == "question" ? nil : lock,
                       answer: { a in
                           if w.kind == "question", let q = w.question { run("factory.answer", jsonOf(("question", q), ("answer", a))) }
                           else if let s = c.session { send(s, a) }
                       },
                       letItDecide: w.question.map { q in { run("factory.question.skip", jsonOf(("question", q))) } },
+                      dismiss: dismissAction(w, c),
                       openSession: c.session.map { s in { navigate(.sessionChat(id: s, title: c.sessionTitle ?? c.title)) } })
+        }
+        if c.canFinish || source.finishing.contains(c.workItem) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Already merged, or nothing more to do?").font(.subheadline.weight(.medium))
+                FinishButton(card: c, finish: CardFinish(pending: source.finishing) { card in
+                    Task { await source.finish(app, workItem: card.workItem) }
+                })
+            }
+            .boardSection()
         }
         if let l = c.landing {
             VStack(alignment: .leading, spacing: 6) {
@@ -630,6 +696,30 @@ struct FactoryItemView: View {
         }
     }
 
+    /// The cross on a wait: a factory question is left to the factory, a session's question is dismissed, anything
+    /// else is hidden here until it changes.
+    private func dismissAction(_ w: FactoryBoard.Waits, _ c: FactoryBoard.Card) -> () -> Void {
+        if w.kind == "question", let q = w.question {
+            return {
+                HiddenWaits.shared.hide(card: c)
+                run("factory.question.skip", jsonOf(("question", q)))
+            }
+        }
+        if w.kind == "session", let s = c.session {
+            return {
+                HiddenWaits.shared.hide(card: c)
+                Task {
+                    do { try await app.dismissQuestion(session: s) } catch {
+                        HiddenWaits.shared.show(card: c)
+                        app.notSent(error)
+                    }
+                    await source.load(app)
+                }
+            }
+        }
+        return { HiddenWaits.shared.hide(card: c) }
+    }
+
     private func send(_ session: String, _ text: String) {
         busy = true
         Task {
@@ -649,7 +739,8 @@ struct FactoryItemView: View {
     }
 }
 
-/// Why an item needs the user: its question with its options and a box for an answer, or what it was refused.
+/// Why an item needs the user: its question with its options and a box for an answer, or what it was refused. The
+/// cross always dismisses it. What it shows to look at comes first, as a button and the titles; a long question folds.
 private struct WaitsCard: View {
     let waits: FactoryBoard.Waits
     let card: FactoryBoard.Card
@@ -658,15 +749,20 @@ private struct WaitsCard: View {
     let lock: String?
     let answer: (String) -> Void
     let letItDecide: (() -> Void)?
+    let dismiss: () -> Void
     let openSession: (() -> Void)?
     @State private var text = ""
 
     var body: some View {
         let w = waits
         VStack(alignment: .leading, spacing: 8) {
-            Text("Needs you: \(w.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
-            if let p = w.shownPreviews { PreviewsButton(previews: p) }
-            Text(w.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Needs you: \(w.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                DismissQuestionButton(action: dismiss)
+            }
+            if let p = w.shownPreviews { PreviewsBlock(previews: p) }
+            FoldedQuestion(text: w.text, previews: w.shownPreviews)
             if w.kind == "blocked" {
                 if let openSession { Button("Open the session", action: openSession).buttonStyle(.borderedProminent) }
             } else {
@@ -704,11 +800,18 @@ private struct WaitsCard: View {
 private struct ReviewCard<Buttons: View>: View {
     let waits: FactoryBoard.Waits
     let answerable: Bool
+    /// Hides it on the phone until it changes: a review has its own answers.
+    let notNow: () -> Void
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Needs you: \(waits.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Needs you: \(waits.title.lowercased())").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button("Not now", action: notNow).buttonStyle(.borderless).font(.footnote)
+                    .accessibilityHint("Hides it on this phone until it changes")
+            }
             if let pr = waits.pr, !pr.title.isEmpty {
                 Text(verbatim: "#\(pr.number) \(pr.title)").font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             }

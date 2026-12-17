@@ -1,5 +1,5 @@
 """Sessions and their chats for the fake Mac: folded steps, options (one, several, a strategy), previews, questions put
-to the overview, messages from others, a queue, a refused tool, a merged pull request, suggestions, incognito, a
+to the overview, messages from others, a queue, a refused tool (allowed or dismissed), a merged pull request, suggestions, incognito, a
 usage limit and where the code is. Everything here is invented sample data."""
 import time
 
@@ -299,11 +299,18 @@ def _factories():
 
 
 def run_action(name, p):
-    if name != "session.allow":
+    if name not in ("session.allow", "session.dismiss_denials"):
         return None
     _merge()
     sid = p.get("id")
     s = _session(sid)
+    if name == "session.dismiss_denials":
+        DENIALS.pop(sid, None)
+        if s:
+            s.update({"state": "idle", "needsYou": False})
+            s.pop("waitsFor", None)
+            _f().broadcast("session.changed", _changed(sid))
+        return {"status": "done", "speech": "Left it as it is.", "data": {}}
     if s:
         s.update({"state": "working", "busy": True, "needsYou": False})
         _f().broadcast("session.changed", _changed(sid))

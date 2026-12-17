@@ -2,6 +2,7 @@ import Foundation
 import MindWheelCore
 import Network
 import Observation
+import Speech
 import UIKit
 
 /// A message for the user, in the layout under the top bar; `route` is where `action` leads.
@@ -77,6 +78,8 @@ final class AppModel {
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     private(set) var settings: AppSettings
+    /// What Home's Ask MindWheel card hands to the Ask MindWheel screen it opens: the words to send, or to talk.
+    var askHandoff: AskHandoff?
     /// Bumps on `index.changed` and on reconnect: screens reload their lists.
     private(set) var refresh = 0
     private(set) var notice: Notice?
@@ -111,7 +114,9 @@ final class AppModel {
         lastActive = connection.active?.fingerprint
         connection.rpc.onEvent { [weak self] name, data in self?.handle(name, data) }
         let device = PhoneKeylessDevice(audio: phoneAudio) { [weak self] in self?.settings.voiceIdentifier }
+        device.turnPauseMs = { [weak self] in self?.settings.turnPauseMs ?? LiveChatMachine.pauseMs }
         voice = VoiceConversation(remote: RpcVoiceRemote(app: self), device: device, apiAudio: PhoneApiAudio(audio: phoneAudio))
+        voice.speechLocale = { [weak self] mac in self?.speechLocale(mac: mac) ?? VoiceConfig.locale(for: mac) }
         connection.rpc.onFrame { [weak self] f in if f.kind == "voice" { self?.voice.onFrame(f) } }
         AudioSessionManager.shared.speaker = settings.speaker
         monitor.pathUpdateHandler = { [weak self] path in
@@ -175,6 +180,13 @@ final class AppModel {
 
     var mode: Mode { Mode.of(settings.mode) }
 
+    /// The one language speech is recognised in: the phone's choice, else the Mac's (`mac`), else the phone's own
+    /// language as far as the recogniser supports it. Never left to the recogniser to guess.
+    func speechLocale(mac: String?) -> Locale {
+        let supported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
+        return Locale(identifier: VoiceLocale.pick(phone: settings.voiceLanguage, mac: mac, preferred: Locale.preferredLanguages, supported: supported))
+    }
+
     /// What the Mac can do that older ones couldn't (`MacFeature`).
     func hasFeature(_ f: String) -> Bool { connection.lastHello?.features.contains(f) ?? false }
 
@@ -182,6 +194,10 @@ final class AppModel {
     var sendLock: String? { usage?.lockLine() }
 
     func setMode(_ m: Mode) { updateSettings { $0.mode = m.rawValue } }
+
+    var homeCards: DashboardConfig { DashboardConfig.parse(settings.homeCards) }
+
+    func setHomeCards(_ c: DashboardConfig) { updateSettings { $0.homeCards = c.serialized } }
 
     func updateSettings(_ change: (inout AppSettings) -> Void) {
         var s = settings
@@ -394,4 +410,9 @@ final class AppModel {
             Task { await loadStructure() }
         }
     }
+}
+
+enum AskHandoff: Equatable {
+    case text(String)
+    case voice
 }

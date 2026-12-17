@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 
+/// Where a message live chat sent stands, for the session's chat to show it at once.
+public enum LiveDelivery: Equatable, Sendable { case sending, sent, failed }
+
 /// Runs `fire` after `ms`; the closure it returns cancels it.
 public typealias LiveTimer = @MainActor (_ ms: Int, _ fire: @escaping @MainActor () -> Void) -> () -> Void
 
@@ -35,6 +38,23 @@ public final class LiveChat: DeviceEvents {
     public private(set) var partialText = ""
     /// Heard and not sent yet: sent after a pause, or with the send button.
     public private(set) var draft = ""
+    /// What the phone is saying right now.
+    public private(set) var speakingText: String?
+    /// How many turns were sent here: each one moves from the voice overlay into the chat.
+    public private(set) var sentTurns = 0
+
+    /// When the end-of-turn pause started counting down (the user stopped talking), and how long it lasts.
+    public private(set) var pauseStarted: Date?
+    public private(set) var pauseLength = LiveChatMachine.pauseMs
+    /// The recogniser really listens (audio reaches it), so "Listening" can show.
+    public private(set) var micReady = false
+    /// How loud the microphone is now, 0…1, for the voice overlay.
+    public private(set) var level: Double = 0
+    /// The end-of-turn pause, from the phone's settings.
+    @ObservationIgnored public var turnPauseMs: () -> Int = { LiveChatMachine.pauseMs }
+    /// The locale to recognise and speak in, for the Mac's `voice.config` `language`.
+    @ObservationIgnored public var speechLocale: (_ macLanguage: String) -> Locale = { VoiceConfig.locale(for: $0) }
+
     /// The session works, so it can be stopped, and what is said now waits for it.
     public private(set) var working = false
     public var notice: String?
@@ -43,8 +63,13 @@ public final class LiveChat: DeviceEvents {
     /// Notes said before the session existed, for its chat once it does.
     public private(set) var unplaced: [String] = []
 
+    /// The first thing said, on its way to start a new session.
+    public private(set) var starting: String?
+
     /// A session was just started here, so lists of sessions can show it.
     @ObservationIgnored public var onCreated: (String) -> Void = { _ in }
+    /// A message to a session is on its way, arrived or failed: the session's chat shows it like a typed one.
+    @ObservationIgnored public var onDelivery: (_ session: String, _ text: String, _ state: LiveDelivery) -> Void = { _, _, _ in }
 
     @ObservationIgnored private let call: Call
     @ObservationIgnored private let device: KeylessDevice
@@ -83,7 +108,11 @@ public final class LiveChat: DeviceEvents {
     /// What the phone shows below the session's messages: what was said and isn't in the Mac's transcript yet (on its
     /// way, or failed), and the phone's notes since the last message there.
     public var unconfirmed: [ChatItem] {
-        if attached == nil { return unplaced.enumerated().map { ChatItem(id: $0.offset, role: "status", text: $0.element, local: true) } }
+        if attached == nil {
+            var out = unplaced.enumerated().map { ChatItem(id: $0.offset, role: "status", text: $0.element, local: true) }
+            if let starting { out.append(ChatItem(id: out.count, role: "user", text: starting, pending: true, spoken: true)) }
+            return out
+        }
         var out: [ChatItem] = []
         for item in log.items.reversed() {
             guard item.local || item.pending else { break }
@@ -118,11 +147,16 @@ public final class LiveChat: DeviceEvents {
         attached = nil
         started = nil
         unplaced = []
+        starting = nil
         active = false
         phase = .idle
         partialText = ""
         draft = ""
         working = false
+        micReady = false
+        pauseStarted = nil
+        level = 0
+        speakingText = nil
     }
 
     /// The new-session screen opened the session it made.
@@ -147,8 +181,9 @@ public final class LiveChat: DeviceEvents {
 
     /// Throw away what was heard and not sent.
     public func clearHeard() {
-        guard !draft.isEmpty else { return }
+        guard !draft.isEmpty || !partialText.isEmpty else { return }
         machine.discardDraft()
+        partialText = ""
         sync()
     }
 
@@ -157,6 +192,7 @@ public final class LiveChat: DeviceEvents {
     /// A message that failed goes again.
     public func resend(_ key: Int) {
         guard let id = attached, let again = log.retryPending(key: key) else { return }
+        onDelivery(id, again.text, .sending)
         inFlight += 1
         awaitingAnswer = true
         queueDelivery(again.text, key: key, target: id)
@@ -190,7 +226,13 @@ public final class LiveChat: DeviceEvents {
         sync()
     }
 
-    public func utteranceDone(_ id: String) { machine.utteranceDone(id); sync() }
+    public func utteranceDone(_ id: String) {
+        machine.utteranceDone(id)
+        if machine.queued == 0 { speakingText = nil }
+        sync()
+    }
+    public func listeningReady(_ ready: Bool) { if micReady != ready { micReady = ready } }
+    public func inputLevel(_ level: Double) { self.level = level }
     public func userStartedTalking() { machine.soundWhileSpeaking(); sync() }
     public func deviceProblem(_ message: String) { notice = message }
     public func focusLost() { machine.pause(); sync() }
@@ -220,8 +262,11 @@ public final class LiveChat: DeviceEvents {
             let c = try? await call("voice.config", JSONObject())
             guard run == generation else { return }
             config = c.map { VoiceConfig.parse($0) } ?? VoiceConfig()
-            machine.language = LiveLanguage.of(config.language)
-            device.configure(rate: config.rate, locale: config.locale(), voiceHint: config.voice)
+            let locale = speechLocale(config.language)
+            machine.language = LiveLanguage.of(locale.identifier)
+            machine.pauseMs = turnPauseMs()
+            pauseLength = machine.pauseMs
+            device.configure(rate: config.rate, locale: locale, voiceHint: config.voice)
             do {
                 try device.begin()
             } catch {
@@ -268,7 +313,7 @@ public final class LiveChat: DeviceEvents {
                 if log.apply(r, askedSince: since) {
                     let all = try await call("session.get", jsonOf(("id", id), ("since", 0)))
                     guard attached == id else { return }
-                    log.reset()
+                    log.restart()
                     _ = log.apply(all, askedSince: 0)
                 }
             } catch {
@@ -281,9 +326,11 @@ public final class LiveChat: DeviceEvents {
     /// Sends what was said, one at a time, so more said while a new session is being made goes to that session. In a
     /// session it shows at once, before it goes.
     fileprivate func send(_ text: String) {
+        sentTurns += 1
         inFlight += 1
         awaitingAnswer = true
         let key = attached != nil ? log.addPending(text, spoken: true) : nil
+        if let a = attached { onDelivery(a, text, .sending) }
         queueDelivery(text, key: key, target: attached)
     }
 
@@ -299,17 +346,21 @@ public final class LiveChat: DeviceEvents {
         var key = key
         do {
             if let id = target ?? attached {
-                if key == nil { key = log.addPending(text, spoken: true) }
+                if key == nil { key = log.addPending(text, spoken: true); onDelivery(id, text, .sending) }
                 _ = try await call("session.send", jsonOf(("id", id), ("text", text), ("spoken", true)))
+                if let key { log.markSent(key: key) }
+                onDelivery(id, text, .sent)
                 await fetch()
             } else {
+                starting = text
+                defer { starting = nil }
                 try await startSession(text)
             }
         } catch {
             awaitingAnswer = false
             if active {
                 notice = "Not sent: \(error.userMessage)"
-                if let key, attached != nil { log.failPending(key: key) } else { machine.giveBack(text) }
+                if let key, let a = attached { log.failPending(key: key); onDelivery(a, text, .failed) } else { machine.giveBack(text) }
                 machine.failed(LivePhrases.notSent(machine.language))
             }
         }
@@ -385,16 +436,20 @@ public final class LiveChat: DeviceEvents {
     }
 
     fileprivate func startSendTimer(_ ms: Int) {
+        pauseStarted = Date()
+        pauseLength = ms
         cancelSend?()
         cancelSend = timer(ms) { [weak self] in
             guard let self else { return }
             self.cancelSend = nil
+            self.pauseStarted = nil
             self.machine.pauseOver()
             self.sync()
         }
     }
 
     fileprivate func stopSendTimer() {
+        pauseStarted = nil
         cancelSend?()
         cancelSend = nil
     }
@@ -416,6 +471,12 @@ public final class LiveChat: DeviceEvents {
 
     fileprivate var keylessDevice: KeylessDevice { device }
 
+    fileprivate func restartListening() {
+        partialText = ""
+        device.stopListening()
+        device.startDictating()
+    }
+
     @MainActor
     private final class Effects: LiveEffects {
         unowned let owner: LiveChat
@@ -423,8 +484,9 @@ public final class LiveChat: DeviceEvents {
 
         func startListening() { owner.keylessDevice.startDictating() }
         func stopListening() { owner.keylessDevice.stopListening() }
-        func speak(_ text: String, id: String) { owner.keylessDevice.speak(text, id: id) }
-        func stopSpeaking() { owner.keylessDevice.stopSpeaking() }
+        func restartListening() { owner.restartListening() }
+        func speak(_ text: String, id: String) { owner.speakingText = text; owner.keylessDevice.speak(text, id: id) }
+        func stopSpeaking() { owner.speakingText = nil; owner.keylessDevice.stopSpeaking() }
         func startBargeInWatch(strict: Bool) { owner.keylessDevice.startBargeInWatch(strict: strict) }
         func stopBargeInWatch() { owner.keylessDevice.stopBargeInWatch() }
         func send(_ text: String) { owner.send(text) }

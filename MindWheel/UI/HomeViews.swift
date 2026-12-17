@@ -1,100 +1,6 @@
 import MindWheelCore
 import SwiftUI
 
-/// Plan's dashboard: a greeting with the day in a sentence, what needs you as tiles, Ask MindWheel, quick actions,
-/// today's meetings, then sessions that wait or work.
-struct HomeView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.navigate) private var navigate
-    @State private var tick = 0
-
-    struct Data {
-        var overview: ActionOutcome?
-        var sessions: [SessionInfo]
-        var events: JSONObject?
-        var pending: PendingFacts?
-    }
-
-    var body: some View {
-        Loading(key: app.currentScope ?? "", trigger: tick) {
-            async let o = try? app.runAction("overview", jsonOf(("scope", app.currentScope)))
-            async let s = try? app.call("sessions.list")
-            async let e = try? app.runAction("calendar.upcoming", jsonOf(("days", 1)))
-            async let p = try? PendingFacts.load { m, q in try await app.call(m, q) }
-            let (ov, ss, ev, pf) = await (o, s, e, p)
-            guard ov != nil || ss != nil else { throw RemoteError(ErrorCode.offline, "Can't reach the Mac right now.") }
-            return Data(overview: ov, sessions: ss?.objects("sessions").map(SessionInfo.parse) ?? [],
-                        events: ev.flatMap { $0.status == .done ? $0.data : nil }, pending: pf)
-        } content: { d, _ in
-            let tiles = stats(d)
-            let waiting = d.overview?.data.objects("sessionsWaiting").map(SessionInfo.parse) ?? []
-            let running = d.sessions.filter { !$0.archived && ($0.busy || $0.state == "working") }
-            List {
-                Section {
-                    Greeting(summary: d.overview.flatMap { $0.status != .failed && tiles.isEmpty ? $0.speech : nil },
-                             needsYou: waiting.count + tiles.filter { $0.status == .needsYou }.reduce(0) { $0 + $1.count })
-                }
-                .listRowBackground(Color.clear)
-                Section {
-                    if let o = d.overview, o.status == .failed {
-                        ErrorRetry(message: o.speech.isEmpty ? "That didn't work." : o.speech) { tick += 1 }
-                    } else if d.overview != nil, tiles.isEmpty, waiting.isEmpty {
-                        ListEmptyState(text: "Nothing waits for you right now.", systemImage: "sparkles")
-                    }
-                    if !tiles.isEmpty { StatGrid(stats: tiles) }
-                }
-                .listRowBackground(Color.clear)
-                Section { AskCard() }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                Section {
-                    QuickActions {
-                        quick("Talk", "mic") { navigate(.voice) }
-                        quick("Meeting on the Mac", "person.2") { navigate(.macMeeting) }
-                        quick(LiveMeetingRecorder.shared.state.isLive ? "Back to the phone meeting" : "Record on this phone", "waveform") { navigate(.liveMeeting) }
-                        quick("New session", "plus") { navigate(.newSession(space: "plan", ask: false)) }
-                        if app.quickWork { quick("New task", "checklist") { navigate(.newTask()) } }
-                        quick("All actions", "bolt") { navigate(.allActions(area: nil)) }
-                    }
-                }
-                .listRowBackground(Color.clear)
-                NearbyMindWheelsSection()
-                if let ev = d.events { MeetingsToday(data: ev) }
-                if !waiting.isEmpty {
-                    Section("Sessions waiting for you") { ForEach(waiting) { SessionLine(session: $0, status: .needsYou) } }
-                }
-                if !running.isEmpty {
-                    Section("Working now") { ForEach(running.prefix(5)) { SessionLine(session: $0, status: .running) } }
-                }
-            }
-        }
-        .navigationTitle("MindWheel")
-        .navigationBarTitleDisplayMode(.inline)
-        .reload(on: ["session.changed"], tick: $tick)
-    }
-
-    private func stats(_ d: Data) -> [Stat] {
-        let o = d.overview?.data ?? JSONObject()
-        func n(_ k: String) -> Int { o.int(k) ?? 0 }
-        var out: [Stat] = []
-        switch d.pending?.supported {
-        case true?:
-            if let c = d.pending?.entries.count, c > 0 { out.append(.factsToApprove(c)) }
-        case false?:
-            if n("proposedFacts") > 0 { out.append(Stat(title: "Proposed facts", count: n("proposedFacts"), symbol: "lightbulb", status: .needsYou, route: .facts(section: "facts", proposed: true))) }
-        case nil: break
-        }
-        if n("followupsMine") > 0 { out.append(Stat(title: "Follow-ups on you", count: n("followupsMine"), symbol: "checklist", status: .needsYou, route: .followups(filter: "mine"))) }
-        if n("workItems") > 0 { out.append(Stat(title: "Your work items", count: n("workItems"), symbol: "list.bullet", status: .needsYou, route: .backlog)) }
-        if n("factoryQuestions") > 0 { out.append(Stat(title: "Factory questions", count: n("factoryQuestions"), symbol: "questionmark.bubble", status: .needsYou, route: .factoriesOnly(filter: "questions"))) }
-        if n("followupsWaiting") > 0 { out.append(Stat(title: "Waiting on others", count: n("followupsWaiting"), symbol: "hourglass", status: .idle, route: .followups(filter: "waiting"))) }
-        if n("factoriesRunning") > 0 { out.append(Stat(title: "Factories running", count: n("factoriesRunning"), symbol: "gearshape.2", status: .running, route: .factoriesOnly(filter: "running"))) }
-        return out
-    }
-
-    private func quick(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol).frame(minHeight: 32) }
-    }
-}
-
 /// Build's overview, like My Work on the Mac: sessions waiting for you, what's working, your work items.
 struct BuildHomeView: View {
     @Environment(AppModel.self) private var app
@@ -507,7 +413,7 @@ struct MoreView: View {
             Row(title: "Network and sharing", subtitle: "Who may connect to your Mac from their own MindWheel, and join requests", symbol: "person.2.wave.2", route: .network),
             Row(title: "Other MindWheels", subtitle: "Other people's MindWheels nearby, and the factories they share with you", symbol: "gearshape.2", route: .otherMindWheels()),
             Row(title: "Skills and tools", subtitle: "The AI's skills, plugins and tools", symbol: "puzzlepiece.extension", route: .skillsTools()),
-            Row(title: "Connection", subtitle: "Your Macs, switching between them, voice options, links, colours", symbol: "antenna.radiowaves.left.and.right", route: .connection),
+            Row(title: "Settings", subtitle: "Your Macs, switching between them, voice options, links, Home's cards", symbol: "antenna.radiowaves.left.and.right", route: .connection),
         ]
         return [
             ("Ask and do", [

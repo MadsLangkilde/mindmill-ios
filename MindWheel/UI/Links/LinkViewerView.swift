@@ -112,7 +112,7 @@ struct PreviewsButton: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.borderedProminent)
     }
 }
 

@@ -17,6 +17,23 @@ struct VoiceSettingsView: View {
                 }))
                 NavigationLink("Speaking voice") { VoicePickerView() }
             }
+            Section {
+                Picker("Language", selection: Binding(get: { app.settings.voiceLanguage }, set: { v in app.updateSettings { $0.voiceLanguage = v } })) {
+                    ForEach(VoiceLocale.choices, id: \.id) { c in Text(c.title).tag(c.id) }
+                }
+                let pause = app.settings.turnPauseMs
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Wait before sending: \(String(format: "%.1f", Double(pause) / 1000)) s")
+                    Slider(value: Binding(get: { Double(pause) }, set: { v in app.updateSettings { $0.turnPauseMs = Int((v / 250).rounded() * 250) } }),
+                           in: Double(LiveChatMachine.pauseRange.lowerBound)...Double(LiveChatMachine.pauseRange.upperBound), step: 250)
+                        .accessibilityLabel("Wait before sending")
+                }
+            } header: {
+                Text("Listening")
+            } footer: {
+                Text("MindWheel listens in this language only (Auto: the phone's language), so Danish is never heard as German. "
+                     + "In live voice what you say goes once you have been quiet this long; a pause to think mid-sentence doesn't send it.")
+            }
             VoiceApiSection()
         }
         .navigationTitle("Voice")

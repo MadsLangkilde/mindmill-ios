@@ -133,12 +133,20 @@ public struct AppSettings: Equatable, Sendable {
     public var linkOpening = "ask"
     /// A factory's board as `lanes` side by side or one `list`.
     public var boardLayout = "lanes"
+    /// The language the phone listens and speaks in: `auto` follows the Mac's voice setting, and when that is `auto`
+    /// too, the phone's own language. Never detected from what is said.
+    public var voiceLanguage = "auto"
+    /// Silence after the last words that ends the user's turn in live voice, in milliseconds.
+    public var turnPauseMs = LiveChatMachine.pauseMs
+    /// Home's cards, in order, as `DashboardConfig` keeps them; empty for the default.
+    public var homeCards = ""
 
     public init() {}
 
     public var json: JSONObject {
         jsonOf(("keylessOnly", keylessOnly), ("routeToHeadset", routeToHeadset), ("mode", mode), ("alsoSwitchMac", alsoSwitchMac),
-               ("voiceIdentifier", voiceIdentifier), ("speaker", speaker), ("linkOpening", linkOpening), ("boardLayout", boardLayout))
+               ("voiceIdentifier", voiceIdentifier), ("speaker", speaker), ("linkOpening", linkOpening), ("boardLayout", boardLayout),
+               ("voiceLanguage", voiceLanguage), ("turnPauseMs", turnPauseMs), ("homeCards", homeCards))
     }
 
     public static func from(_ o: JSONObject?) -> AppSettings {
@@ -151,6 +159,9 @@ public struct AppSettings: Equatable, Sendable {
         s.speaker = o.bool("speaker") ?? true
         s.linkOpening = o.string("linkOpening") ?? "ask"
         s.boardLayout = o.string("boardLayout") ?? "lanes"
+        s.voiceLanguage = o.string("voiceLanguage") ?? "auto"
+        s.turnPauseMs = min(LiveChatMachine.pauseRange.upperBound, max(LiveChatMachine.pauseRange.lowerBound, o.int("turnPauseMs") ?? LiveChatMachine.pauseMs))
+        s.homeCards = o.string("homeCards") ?? ""
         return s
     }
 }

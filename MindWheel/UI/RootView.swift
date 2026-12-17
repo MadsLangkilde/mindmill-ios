@@ -41,6 +41,13 @@ final class Navigator {
     func replace(_ r: Route) { state.replace(r) }
     func select(_ root: Route) { gate.leave { self.state.select(root) } }
     func switchMode(_ m: Mode) { gate.leave { self.state.switchMode(m) } }
+    /// A place of `mode`'s sidebar, from the drawer: switches to that mode and opens it there.
+    func open(_ root: Route, in mode: Mode) {
+        gate.leave {
+            self.state.switchMode(mode)
+            self.state.select(root)
+        }
+    }
     func back() { gate.leave { self.state.back() } }
 
     func openFromDrawer(_ r: Route) {

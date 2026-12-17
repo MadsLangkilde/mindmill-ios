@@ -8,6 +8,7 @@ struct ScreenView: View {
     @ViewBuilder var body: some View {
         switch route {
         case .home: HomeView()
+        case .customiseHome: CustomiseHomeView()
         case .myWork: BuildHomeView()
         case .more: MoreView()
         case .sessions(let space, let filter): SessionsView(space: space, filter: filter)
@@ -66,6 +67,7 @@ struct ScreenView: View {
         case .diagram(let title, let source): DiagramView(title: title, source: source)
         case .voiceSettings: VoiceSettingsView()
         case .newTask(let scope, let factory): NewTaskView(presetScope: scope, presetFactory: factory)
+        case .outsideSession(let id, let title): OutsideSessionView(id: id, title: title)
         }
     }
 }

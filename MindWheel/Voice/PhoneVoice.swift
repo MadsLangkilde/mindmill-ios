@@ -76,9 +76,11 @@ final class PhoneAudio {
     }
 }
 
-/// The keyless engine on the phone: Apple Speech (on the device when it can be) and AVSpeechSynthesizer, through
-/// `PhoneAudio`. One utterance at a time (`startListening`), or utterance after utterance until stopped
-/// (`startDictating`, for live chat); an utterance ends after a short silence.
+/// The keyless engine on the phone: Apple Speech in the one language it is configured with (never guessed), on the
+/// device when that language can be, and AVSpeechSynthesizer, through `PhoneAudio`. One utterance at a time
+/// (`startListening`, ending after the end-of-turn pause), or on and on until stopped (`startDictating`, for live
+/// chat, whose own timer decides when the user is done). The microphone runs the whole conversation and the last
+/// moment of it is kept, so the first words said just before the recogniser starts aren't lost.
 @MainActor
 final class PhoneKeylessDevice: NSObject, KeylessDevice {
     weak var events: DeviceEvents?
@@ -101,6 +103,14 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
     private var speaking: [String] = []
     private var generation = 0
 
+    /// The end-of-turn pause for one utterance at a time, in milliseconds.
+    var turnPauseMs: () -> Int = { LiveChatMachine.pauseMs }
+    /// The last moment of microphone audio, for the start of the next utterance.
+    private var preroll: [AVAudioPCMBuffer] = []
+    private var prerollFrames: AVAudioFrameCount = 0
+    private var fed = false
+    private var lastLevel: TimeInterval = 0
+
     init(audio: PhoneAudio, voiceIdentifier: @escaping () -> String?) {
         self.audio = audio
         self.voiceIdentifier = voiceIdentifier
@@ -111,7 +121,7 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
         self.rate = rate
         self.locale = locale
         self.voiceHint = voiceHint
-        recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer()
+        recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
 
     func begin() throws {
@@ -159,10 +169,16 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
         stopRecognition()
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
+        req.taskHint = .dictation
+        req.addsPunctuation = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        if speaking.isEmpty { preroll.forEach(req.append) }
+        preroll = []
+        prerollFrames = 0
         request = req
         latest = ""
         listening = true
+        fed = false
         let gen = generation
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
@@ -186,6 +202,8 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
     }
 
     private func stopRecognition() {
+        if fed { events?.listeningReady(false) }
+        fed = false
         generation += 1
         silence?.cancel()
         request?.endAudio()
@@ -194,9 +212,12 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
         request = nil
     }
 
+    /// One utterance at a time ends after the end-of-turn pause; in dictation the conversation's own timer decides,
+    /// and the recogniser keeps going.
     private func armSilence() {
         silence?.cancel()
-        let wait: UInt64 = continuous ? 1_500_000_000 : 1_200_000_000
+        guard !continuous else { return }
+        let wait = UInt64(max(800, turnPauseMs())) * 1_000_000
         silence = Task { [weak self] in
             try? await Task.sleep(nanoseconds: wait)
             guard !Task.isCancelled else { return }
@@ -216,9 +237,23 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
     }
 
     private func input(_ buffer: AVAudioPCMBuffer) {
-        if listening { request?.append(buffer) }
-        if watching, let data = buffer.floatChannelData {
-            let db = EnergyVad.levelDb(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+        if listening, let request {
+            request.append(buffer)
+            if !fed {
+                fed = true
+                events?.listeningReady(true)
+            }
+        } else if speaking.isEmpty {
+            keep(buffer)
+        }
+        guard let data = buffer.floatChannelData else { return }
+        let db = EnergyVad.levelDb(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastLevel > 0.06 {
+            lastLevel = now
+            events?.inputLevel(min(1, max(0, (db + 55) / 45)))
+        }
+        if watching {
             let ms = Double(buffer.frameLength) / max(1, buffer.format.sampleRate) * 1000
             if vad.feed(db: db, ms: ms) {
                 watching = false
@@ -227,9 +262,29 @@ final class PhoneKeylessDevice: NSObject, KeylessDevice {
         }
     }
 
+    /// Keeps about the last second of audio while nothing listens.
+    private func keep(_ buffer: AVAudioPCMBuffer) {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return }
+        copy.frameLength = buffer.frameLength
+        if let src = buffer.floatChannelData, let dst = copy.floatChannelData {
+            for ch in 0..<Int(buffer.format.channelCount) { memcpy(dst[ch], src[ch], Int(buffer.frameLength) * MemoryLayout<Float>.size) }
+        } else {
+            return
+        }
+        preroll.append(copy)
+        prerollFrames += copy.frameLength
+        let limit = AVAudioFrameCount(buffer.format.sampleRate)
+        while prerollFrames > limit, let first = preroll.first {
+            prerollFrames -= first.frameLength
+            preroll.removeFirst()
+        }
+    }
+
     // MARK: Speaking
 
     func speak(_ text: String, id: String) {
+        preroll = []
+        prerollFrames = 0
         let u = AVSpeechUtterance(string: text)
         u.voice = pickVoice()
         u.rate = Float(Double(AVSpeechUtteranceDefaultSpeechRate) * rate)

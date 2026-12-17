@@ -247,6 +247,8 @@ public protocol LiveEffects: AnyObject {
     /// Keeps recognising speech, utterance after utterance, until `stopListening`.
     func startListening()
     func stopListening()
+    /// Drops the utterance being recognised (its words were taken) and goes on listening afresh.
+    func restartListening()
     func speak(_ text: String, id: String)
     func stopSpeaking()
     /// Watches for the user talking over the phone; `strict` once the phone took something else for them.
@@ -288,18 +290,22 @@ public enum StopCommand {
     }
 }
 
-/// Talking live in a session. What the user says is collected until they pause (`pauseMs` after the recogniser's last
-/// result) and then sent, with a short acknowledgement; said while the session works, it is sent too and waits there
-/// for the turn under way, which the acknowledgement says. Replies are read out sentence by sentence as they come,
-/// each after what is being said, with the recogniser off (it would hear the phone) and a detector watching for the
-/// user talking over it. A sound stops the speech and listens: words within `confirmMs` are the user barging in, and
-/// the rest of that reply is left to the chat; no words, and speech goes on from the start of the sentence that was
-/// cut. Losing the audio to another app pauses the same way and resumes there.
+/// Talking live in a session. What the user says is collected until they pause: `pauseMs` of silence after the last
+/// recognised words (noise without words neither starts nor ends a turn), so a pause to think mid-sentence doesn't
+/// send half of it. Then it is sent, with a short acknowledgement; said while the session works, it is sent too and
+/// waits there for the turn under way, which the acknowledgement says. Replies are read out sentence by sentence as
+/// they come, each after what is being said, and held while the user is talking, until their turn has gone. While the
+/// phone speaks the recogniser is off (it would hear the phone) and a detector watches for the user: a sound turns
+/// the recogniser on without stopping the speech, and only recognised words within `confirmMs` make it a barge-in
+/// (speech stops, the rest of that reply is left to the chat). Losing the audio to another app pauses and resumes
+/// where it was.
 @MainActor
 public final class LiveChatMachine {
-    /// How long a pause after the last utterance sends the message (the recogniser has waited a while already).
-    public static let pauseMs = 1_600
-    /// How long after stopping for a sound words have to come for it to be the user talking.
+    /// The default end-of-turn pause: silence after the last words that sends the message.
+    public nonisolated static let pauseMs = 2_500
+    /// The end-of-turn pause the phone's settings allow.
+    public nonisolated static let pauseRange = 1_000...5_000
+    /// How long after a sound words have to come for it to be the user talking.
     public static let confirmMs = 1_500
     /// False alarms in one stretch of speech after which it stops watching (the stop button still works).
     public static let maxFalseAlarms = 2
@@ -314,15 +320,25 @@ public final class LiveChatMachine {
 
     public var language = LiveLanguage.en
 
-    /// What has been heard and not sent yet.
+    /// Silence after the last words that ends the user's turn.
+    public var pauseMs = LiveChatMachine.pauseMs {
+        didSet { pauseMs = min(Self.pauseRange.upperBound, max(Self.pauseRange.lowerBound, pauseMs)) }
+    }
+
+    /// What has been heard and not sent yet, without the words still being recognised.
     public private(set) var draft = ""
+
+    /// The words of the utterance in progress, not part of `draft` yet.
+    public private(set) var partialWords = ""
 
     /// The session works (on something said here or not): what is said now waits for it.
     public private(set) var working = false
 
+    /// The end-of-turn pause is counting down.
+    public private(set) var timing = false
+
     private struct Line { var id: String; var text: String; var kind: String; var group: Int }
 
-    private var hearing = false
     private var checking = false
     private var muted = false
     private var watching = false
@@ -342,8 +358,11 @@ public final class LiveChatMachine {
     /// Sentences handed to speech and not finished; the first is being said.
     public var queued: Int { lines.count }
 
-    /// Speech stopped for a sound, and it listens whether that was the user.
+    /// A sound came over the phone's speech, and it listens whether that is the user.
     public var checkingBargeIn: Bool { checking }
+
+    /// The user is in the middle of their turn: words heard and not sent.
+    public var userTalking: Bool { !partialWords.isEmpty || !draft.isEmpty }
 
     public func start() {
         reset()
@@ -351,13 +370,16 @@ public final class LiveChatMachine {
         listen()
     }
 
-    /// The recogniser has words for the utterance in progress.
+    /// The recogniser has words for the utterance in progress: the pause starts again from them.
     public func partial(_ text: String) {
-        let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if checking && !blank { confirmBargeIn() }
-        guard collecting(), !blank else { return }
-        hearing = true
-        fx.cancelSendTimer()
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if checking {
+            guard !t.isEmpty else { return }
+            confirmBargeIn()
+        }
+        guard collecting(), !t.isEmpty else { return }
+        partialWords = t
+        startTimer()
     }
 
     /// One utterance recognised.
@@ -368,27 +390,34 @@ public final class LiveChatMachine {
             confirmBargeIn()
         }
         guard collecting() else { return }
-        hearing = false
+        partialWords = ""
         if t.isEmpty { heardNothing(); return }
         if draft.isEmpty && StopCommand.matches(t) {
+            fx.cancelSendTimer()
+            timing = false
             if working { stopWork() }
             return
         }
         draft = draft.isEmpty ? t : "\(draft) \(t)"
-        fx.startSendTimer(ms: Self.pauseMs)
+        if !timing { startTimer() }
     }
 
-    /// The recogniser stopped without words (silence, or nothing it could make out).
+    /// The recogniser stopped without words (silence, or a noise it couldn't make out): nothing changes for the turn.
     public func heardNothing() {
         if checking { falseAlarm(); return }
         guard collecting() else { return }
-        hearing = false
-        if !draft.isEmpty { fx.startSendTimer(ms: Self.pauseMs) } else { speakHeld() }
+        if !partialWords.isEmpty {
+            draft = draft.isEmpty ? partialWords : "\(draft) \(partialWords)"
+            partialWords = ""
+        }
+        if !draft.isEmpty { if !timing { startTimer() } } else { speakHeld() }
     }
 
-    /// The pause after the last utterance is long enough: send what was heard.
+    /// The pause after the last words is long enough: send what was heard, the words still in the recogniser too.
     public func pauseOver() {
-        if hearing || checking { return }
+        timing = false
+        if checking || !collecting() { return }
+        takePartial()
         sendDraft()
     }
 
@@ -397,15 +426,20 @@ public final class LiveChatMachine {
         if checking { confirmBargeIn() }
         guard collecting() else { return }
         let e = extra.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !e.isEmpty { draft = draft.isEmpty ? e : "\(draft) \(e)" }
-        hearing = false
+        if !e.isEmpty { partialWords = e }
+        takePartial()
         sendDraft()
     }
 
     /// The user threw away what was heard.
     public func discardDraft() {
         fx.cancelSendTimer()
+        timing = false
         draft = ""
+        if !partialWords.isEmpty {
+            partialWords = ""
+            fx.restartListening()
+        }
         speakHeld()
     }
 
@@ -422,7 +456,7 @@ public final class LiveChatMachine {
         let group = groups
         let parts = SpokenText.sentences(text)
         let said = (parts.isEmpty ? [text] : parts).map { Line(id: id("reply"), text: $0, kind: "reply", group: group) }
-        if phase == .paused || checking || hearing || !draft.isEmpty {
+        if phase == .paused || checking || userTalking {
             held += said
             return
         }
@@ -432,6 +466,12 @@ public final class LiveChatMachine {
     /// A note of the phone's own, said and shown.
     public func notice(_ text: String) {
         if phase == .idle || phase == .paused || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        if checking || userTalking {
+            fx.note(text)
+            groups += 1
+            held.append(Line(id: id("note"), text: text, kind: "note", group: groups))
+            return
+        }
         say("note", text)
     }
 
@@ -458,9 +498,14 @@ public final class LiveChatMachine {
     public func utteranceDone(_ utteranceId: String) {
         guard let at = lines.firstIndex(where: { $0.id == utteranceId }) else { return }
         lines.removeFirst(at + 1)
-        if !lines.isEmpty || checking { return }
+        if !lines.isEmpty { return }
         stopWatch()
         falseAlarms = 0
+        if checking {
+            endCheck()
+            phase = working ? .waiting : .listening
+            return
+        }
         if phase == .speaking {
             phase = working ? .waiting : .listening
             listen()
@@ -479,13 +524,11 @@ public final class LiveChatMachine {
         listen()
     }
 
-    /// The detector heard something while the phone spoke: stop, and listen whether it is the user.
+    /// The detector heard something while the phone spoke: listen whether it is the user, still speaking.
     public func soundWhileSpeaking() {
         guard phase == .speaking, !checking else { return }
         checking = true
-        fx.stopSpeaking()
         stopWatch()
-        phase = working ? .waiting : .listening
         listen()
         fx.startConfirmTimer(ms: Self.confirmMs)
     }
@@ -503,8 +546,10 @@ public final class LiveChatMachine {
         muted = true
         held.removeAll()
         fx.cancelSendTimer()
+        timing = false
         endCheck()
         draft = ""
+        partialWords = ""
         if !lines.isEmpty {
             fx.stopSpeaking()
             lines.removeAll()
@@ -516,12 +561,16 @@ public final class LiveChatMachine {
     /// Another app took the audio: stop where it is, keeping what is left to say.
     public func pause() {
         if phase == .idle || phase == .paused { return }
+        if !partialWords.isEmpty && !checking {
+            draft = draft.isEmpty ? partialWords : "\(draft) \(partialWords)"
+            partialWords = ""
+        }
         fx.stopSpeaking()
         silence()
         stopWatch()
         fx.cancelSendTimer()
+        timing = false
         endCheck()
-        hearing = false
         phase = .paused
     }
 
@@ -532,7 +581,7 @@ public final class LiveChatMachine {
         falseAlarms = 0
         sayAgain()
         if lines.isEmpty { listen() }
-        if !draft.isEmpty { fx.startSendTimer(ms: Self.pauseMs) } else { speakHeld() }
+        if !draft.isEmpty { startTimer() } else { speakHeld() }
     }
 
     public func end() {
@@ -548,25 +597,46 @@ public final class LiveChatMachine {
 
     private func collecting() -> Bool { phase == .listening || phase == .waiting }
 
+    private func startTimer() {
+        timing = true
+        fx.startSendTimer(ms: pauseMs)
+    }
+
+    /// The words still in the recogniser join the draft, and it starts a fresh utterance so they aren't heard twice.
+    private func takePartial() {
+        guard !partialWords.isEmpty else { return }
+        draft = draft.isEmpty ? partialWords : "\(draft) \(partialWords)"
+        partialWords = ""
+        fx.restartListening()
+    }
+
     private func confirmBargeIn() {
         endCheck()
         falseAlarms = 0
         let cut = lines.first?.group
+        if !lines.isEmpty { fx.stopSpeaking() }
         held.insert(contentsOf: lines.filter { $0.kind == "reply" && $0.group != cut }, at: 0)
         lines.removeAll()
+        stopWatch()
+        phase = working ? .waiting : .listening
     }
 
     private func falseAlarm() {
         endCheck()
         falseAlarms += 1
-        hearing = false
+        partialWords = ""
         if lines.isEmpty {
             falseAlarms = 0
+            phase = working ? .waiting : .listening
+            listen()
             speakHeld()
             return
         }
-        sayAgain()
-        speakHeld()
+        silence()
+        if !watching && falseAlarms < Self.maxFalseAlarms {
+            watching = true
+            fx.startBargeInWatch(strict: true)
+        }
     }
 
     private func endCheck() {
@@ -586,9 +656,14 @@ public final class LiveChatMachine {
 
     private func sendDraft() {
         fx.cancelSendTimer()
+        timing = false
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         draft = ""
         if text.isEmpty { speakHeld(); return }
+        if StopCommand.matches(text) {
+            if working { stopWork() } else { speakHeld() }
+            return
+        }
         let waits = working
         working = true
         muted = false
@@ -599,7 +674,7 @@ public final class LiveChatMachine {
     }
 
     private func speakHeld() {
-        if held.isEmpty || phase == .paused || phase == .idle { return }
+        if held.isEmpty || phase == .paused || phase == .idle || checking || userTalking { return }
         let all = held
         held.removeAll()
         all.forEach(speakLine)
@@ -646,18 +721,19 @@ public final class LiveChatMachine {
     private func silence() {
         guard listening else { return }
         listening = false
-        hearing = false
+        partialWords = ""
         fx.stopListening()
     }
 
     private func reset() {
         working = false
         muted = false
-        hearing = false
         checking = false
         listening = false
+        timing = false
         falseAlarms = 0
         draft = ""
+        partialWords = ""
         lines.removeAll()
         held.removeAll()
     }

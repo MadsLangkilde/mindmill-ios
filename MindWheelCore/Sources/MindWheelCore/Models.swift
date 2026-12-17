@@ -118,6 +118,10 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var connectionLost: Bool = false
     /// Its last error can be tried again with `session.retry`.
     public var canRetry: Bool = false
+    /// The repository it works in that isn't a project in MindWheel, offered to add (`session.folder`).
+    public var foreignFolder: String?
+    /// It carries on a session started outside MindWheel: `together` or `takeOver`.
+    public var carry: String?
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -160,6 +164,10 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     /// It works now: the same rule the Working now count uses.
     public var working: Bool { !archived && (busy || state == "working") }
 
+    /// Its work is done and all it waits for is the user's word to archive it: marked "Can be archived", not counted
+    /// as waiting. An older Mac sends `needsYou` with `offersArchive`, and that stays "Needs you".
+    public var canBeArchived: Bool { offersArchive && !archived && !needsYou && !working }
+
     public static func parse(_ o: JSONObject) -> SessionInfo {
         var s = SessionInfo(id: o.text("id") ?? "", title: o.string("title") ?? "Session", space: o.string("space") ?? "plan",
                     role: o.string("role") ?? "", state: o.string("state") ?? "", busy: o.bool("busy") == true,
@@ -191,6 +199,8 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.progress = SessionProgress.parse(o.obj("progress"))
         s.connectionLost = o.bool("connectionLost") == true
         s.canRetry = o.bool("canRetry") == true
+        s.foreignFolder = o.string("foreignFolder").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        s.carry = o.string("carry")
         return s
     }
 }
@@ -345,7 +355,12 @@ public struct SessionGroup: Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var rows: [SessionRow]
+    /// Sessions started outside MindWheel in this scope, under its own.
+    public var outside: [OutsideSession] = []
     public var needsYou: Int { rows.filter { $0.session.needsYou }.count }
+
+    /// "iOS · 3", or "iOS · 3 + 2 outside".
+    public var heading: String { "\(title) · \(rows.count)" + (outside.isEmpty ? "" : " + \(outside.count) outside") }
 }
 
 public struct GroupedSessions: Equatable, Sendable {
@@ -355,7 +370,9 @@ public struct GroupedSessions: Equatable, Sendable {
     public var older: [SessionInfo] = []
     /// Build: the selected project's software factories, each with the sessions about it.
     public var factories: [FactoryGroup] = []
-    public var isEmpty: Bool { groups.isEmpty && archived.isEmpty && older.isEmpty && factories.isEmpty }
+    /// Build: sessions started outside MindWheel that the user ignored, to show again.
+    public var ignoredOutside: [OutsideSession] = []
+    public var isEmpty: Bool { groups.isEmpty && archived.isEmpty && older.isEmpty && factories.isEmpty && ignoredOutside.isEmpty }
 }
 
 public enum SessionGroups {
@@ -409,12 +426,12 @@ public enum SessionGroups {
     }
 
     /// Build sessions by scope, in the order of the Mac's projects, then scopes it doesn't list, then those without
-    /// one. A helper goes under its lead when the Mac says which; the overseer stays out of the list.
-    /// Build sessions by scope, in the order of the Mac's projects, then scopes it doesn't list, then those without
     /// one. A helper goes under its lead when the Mac says which. Questions asked from Ask MindWheel go in their own
     /// section after the scopes' sessions. The overview session stays out, except at the top while it needs the user. A
-    /// session started about one of `factories` goes under that factory instead of its scope.
-    public static func build(_ all: [SessionInfo], scopes: [(id: String, title: String)], factories: [Factory] = []) -> GroupedSessions {
+    /// session started about one of `factories` goes under that factory instead of its scope. Sessions started outside
+    /// MindWheel go after their scope's own (a scope of their own when it has none); ignored ones apart.
+    public static func build(_ all: [SessionInfo], scopes: [(id: String, title: String)], factories: [Factory] = [],
+                             outside: [OutsideSession] = []) -> GroupedSessions {
         let overview = all.filter { $0.space == "build" && $0.role == "overseer" && !$0.archived && $0.needsYou }
         let build = all.filter { $0.space == "build" && $0.role != "overseer" }.sorted { $0.updated > $1.updated }
         let live = build.filter { !$0.archived }
@@ -434,20 +451,24 @@ public enum SessionGroups {
         let order = scopes.map(\.id)
         let titles = Dictionary(scopes.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         func key(_ s: SessionInfo) -> String? { s.scope.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
+        let shownOutside = outside.filter { !$0.ignored }
         var bucketOrder: [String?] = order
         for s in top { if let k = key(s), !bucketOrder.contains(k) { bucketOrder.append(k) } }
+        for o in shownOutside { if let k = o.scope, !bucketOrder.contains(k) { bucketOrder.append(k) } }
         bucketOrder.append(nil)
         var groups: [SessionGroup] = overview.isEmpty ? [] : [SessionGroup(id: "overview", title: "Overview", rows: overview.map { SessionRow(session: $0) })]
         groups += bucketOrder.compactMap { scope in
             let list = top.filter { key($0) == scope }
-            guard !list.isEmpty else { return nil }
-            return SessionGroup(id: scope ?? "-", title: scope.map { titles[$0] ?? $0 } ?? "No project", rows: withHelpers(list, 0))
+            let found = shownOutside.filter { $0.scope == scope }
+            guard !list.isEmpty || !found.isEmpty else { return nil }
+            return SessionGroup(id: scope ?? "-", title: scope.map { titles[$0] ?? $0 } ?? "No project", rows: withHelpers(list, 0), outside: found)
         }
         if !asks.isEmpty {
             let title = asks.compactMap { $0.kindTitle.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }.first ?? "Questions"
             groups.append(SessionGroup(id: questionsGroup, title: title, rows: withHelpers(asks, 0)))
         }
-        return GroupedSessions(groups: groups, archived: build.filter(\.archived), factories: factoryGroups)
+        return GroupedSessions(groups: groups, archived: build.filter(\.archived), factories: factoryGroups,
+                               ignoredOutside: outside.filter(\.ignored))
     }
 
     /// Build's section for what was asked from Ask MindWheel; an id no scope has.

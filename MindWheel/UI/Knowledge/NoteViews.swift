@@ -114,7 +114,7 @@ struct NewNoteView: View {
             return
         }
         Task {
-            await dictation.start(locale: .current) { heard in
+            await dictation.start(locale: app.speechLocale(mac: app.live.config?.language)) { heard in
                 let now = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 text = now.isEmpty ? heard : now + " " + heard
             } problem: { app.problem($0) }

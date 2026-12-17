@@ -6,6 +6,14 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
     /// Consecutive tool calls (and the app's notes among them) with no user or assistant message in between.
     case steps(first: Int, items: [ChatItem])
 
+    /// When the row's first message was sent, if the Mac kept it.
+    public var date: Date? {
+        switch self {
+        case .message(_, let item): return item.date
+        case .steps(_, let items): return items.first?.date
+        }
+    }
+
     public var id: String {
         switch self {
         case .message(let i, _): return "m\(i)"
@@ -46,6 +54,14 @@ public enum ChatRows {
             i = end
         }
         return rows
+    }
+
+    /// The day separators of a chat: the id of each row that starts a new day, with its label.
+    public static func days(_ rows: [ChatRow], now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> [String: String] {
+        let s = MessageTimes.separators(rows.map(\.date), now: now, calendar: calendar, locale: locale)
+        var out: [String: String] = [:]
+        for (i, label) in s { out[rows[i].id] = label }
+        return out
     }
 
     /// The latest step of a run, in words.

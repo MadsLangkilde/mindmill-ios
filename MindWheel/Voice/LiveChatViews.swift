@@ -50,7 +50,7 @@ struct LiveChatPanel: View {
         let kind = live.here(target)
         VStack(alignment: .leading, spacing: 0) {
             switch kind {
-            case .phone: PhoneLiveTurn(chat: live.chat)
+            case .phone: PhoneLiveTurn(chat: live.chat, showSent: !isSession)
             case .api: ApiLiveTurn(voice: app.voice, showSaid: showSaid)
             case nil: EmptyView()
             }
@@ -58,6 +58,8 @@ struct LiveChatPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.easeInOut(duration: 0.24), value: kind)
     }
+
+    private var isSession: Bool { if case .session = target { return true }; return false }
 
     /// The Mac writes what live voice says into the session's transcript; otherwise, or with no session yet, it shows here.
     private var showSaid: Bool {
@@ -78,6 +80,8 @@ func liveAtOnce(_ shown: LiveShow, _ next: LiveShow) -> Bool {
 /// stop it. Each state fades into the next in a place of its own, and one that lasts only a moment doesn't show.
 struct PhoneLiveTurn: View {
     let chat: LiveChat
+    /// What was said and is on its way shows here; in a session its chat shows it instead, like a typed message.
+    var showSent = true
 
     var body: some View {
         let heard = [chat.draft, chat.partialText].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: " ")
@@ -87,7 +91,7 @@ struct PhoneLiveTurn: View {
             : chat.working ? .working
             : chat.phase == .listening ? .listening
             : .starting
-        let unconfirmed = chat.unconfirmed
+        let unconfirmed = chat.unconfirmed.filter { showSent || $0.role != "user" }
         VStack(alignment: .leading, spacing: 6) {
             LiveNotice(text: chat.notice) { chat.dismissNotice() }
             ForEach(unconfirmed) { item in
@@ -256,7 +260,7 @@ struct UnconfirmedRow: View {
                 SaidBubble(role: "user", text: item.text, label: item.failed ? "Not sent" : "Sending…")
                 if item.failed, let key = item.key {
                     FlowLayout {
-                        Button("Send again") { resend(key) }.buttonStyle(.bordered)
+                        Button("Try again") { resend(key) }.buttonStyle(.bordered)
                         Button("Discard", role: .destructive) { discard(key) }.buttonStyle(.borderless)
                     }
                 }

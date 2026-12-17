@@ -104,6 +104,15 @@ async def handle_request(c, msg):
         return await c.send({"id": rid, "error": {"code": f.code, "message": f.message}})
     if result is None:
         return await c.send({"id": rid, "error": {"code": "unknown_method", "message": ""}})
+    if isinstance(result, dict) and "_delay" in result:
+        result = dict(result)
+        delay = result.pop("_delay")
+
+        async def later():
+            await asyncio.sleep(delay)
+            await c.send({"id": rid, "result": result})
+        asyncio.ensure_future(later())
+        return
     await c.send({"id": rid, "result": result})
     for delay, name, data in events:
         asyncio.get_running_loop().call_later(delay, lambda n=name, d=data: asyncio.ensure_future(c.event(n, d() if callable(d) else d)))

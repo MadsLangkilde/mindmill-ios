@@ -4,6 +4,8 @@ import Foundation
 /// MindWheel itself, a factory, live voice, the command line, or a person the user shares a factory with. A kind the
 /// phone doesn't know yet is drawn as a session.
 public struct Sender: Equatable, Sendable, Hashable {
+    public static let outside = "outside"
+
     public var name: String
     public var kind: String
 
@@ -73,7 +75,7 @@ public struct ChatPreviews: Equatable, Sendable, Hashable {
     public var heading: String { ChatPreviews.heading(titles.count) }
 
     public static func heading(_ count: Int) -> String {
-        count == 0 ? "Review the options" : count == 1 ? "Review 1 option" : "Review \(count) options"
+        count == 0 ? "Review options" : "Review options (\(count))"
     }
 
     public static func parse(_ o: JSONObject?) -> ChatPreviews? {
@@ -102,6 +104,12 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
     public var at: String?
     /// A question the user dismissed: shown small and greyed out.
     public var dismissed = false
+    /// A message of the user's that reached the Mac, which hasn't put it in the transcript yet.
+    public var waiting = false
+
+    /// Written in the terminal or Claude desktop of a session carried on together (`from.kind` `outside`): the
+    /// user's own words, drawn on their side.
+    public var fromOutside: Bool { from?.kind == Sender.outside }
 
     public init(id: Int, role: String, text: String, pending: Bool = false, from: Sender? = nil, body: String? = nil, spoken: Bool = false,
                 local: Bool = false, failed: Bool = false, key: Int? = nil, previews: ChatPreviews? = nil, at: String? = nil) {
@@ -153,6 +161,10 @@ public struct ChatLog: Equatable, Sendable {
         var failed = false
         /// What goes to the Mac when it differs from what the chat shows (`text` is then `session.send`'s `display`).
         var message: String?
+        /// The Mac took it (`session.send` answered), and it waits to show in the transcript.
+        var sent = false
+        /// How many confirmed messages there were when it was sent: only a message after them can be its copy.
+        var after: Int
     }
 
     /// After the first `count` confirmed messages, or right after the pending message `after`.
@@ -178,6 +190,9 @@ public struct ChatLog: Equatable, Sendable {
     public private(set) var session: SessionInfo?
     /// What Claude was refused in its last turn (`state` blocked), when the Mac says.
     public private(set) var denials: [String] = []
+    /// Claude was refused something and waits for Allow or Dismiss. A refusal stays through the user's replies until
+    /// the Mac says otherwise: only its answer clears it.
+    public var refused: Bool { state == "blocked" || !denials.isEmpty }
     /// What the session suggests adding to the knowledge base, waiting for the user.
     public private(set) var suggestions: [Suggestion] = []
     /// A question from Ask MindWheel: where it most likely belongs if kept (`plan`/`build`); nil from older Macs.
@@ -198,7 +213,9 @@ public struct ChatLog: Equatable, Sendable {
             if i < confirmed.count { add(confirmed[i]) }
         }
         for p in pending {
-            add(ChatItem(id: 0, role: "user", text: p.text, pending: true, spoken: p.spoken, failed: p.failed, key: p.key))
+            var i = ChatItem(id: 0, role: "user", text: p.text, pending: true, spoken: p.spoken, failed: p.failed, key: p.key)
+            i.waiting = p.sent && !p.failed
+            add(i)
             notes.filter { $0.after == p.key }.forEach { add(note($0)) }
         }
         return out
@@ -233,14 +250,24 @@ public struct ChatLog: Equatable, Sendable {
         let fresh = result.objects("items").enumerated().map { ChatItem.parse($0.element, id: kept.count + $0.offset) }
         confirmed = kept + fresh
         var left = pending
-        for (k, item) in fresh.enumerated() where item.role == "user" && item.from == nil {
-            let body = item.body.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let i = left.firstIndex(where: { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == body }) else { continue }
-            let p = left.remove(at: i)
+        var taken = Set<Int>()
+        for p in pending {
+            guard let k = fresh.indices.first(where: { k in
+                !taken.contains(k) && kept.count + k >= min(p.after, kept.count + fresh.count - 1) && PendingMatch.matches(p.text, message: p.message, spoken: p.spoken, item: fresh[k])
+            }) else { continue }
+            taken.insert(k)
+            left.removeAll { $0.key == p.key }
             notes = notes.map { $0.after == p.key ? Note(text: $0.text, count: kept.count + k + 1) : $0 }
         }
         pending = left
         return false
+    }
+
+    /// Starts over from the Mac's copy (the session was cleared or replaced), keeping what is on its way and the
+    /// phone's notes: nothing the user sent goes missing while the transcript reloads.
+    public mutating func restart() {
+        confirmed = []
+        notes = notes.map { Note(text: $0.text, count: 0, after: $0.after) }
     }
 
     /// `session.changed` says how many there are: is a fetch needed?
@@ -251,8 +278,18 @@ public struct ChatLog: Equatable, Sendable {
     @discardableResult
     public mutating func addPending(_ text: String, display: String? = nil, spoken: Bool = false) -> Int {
         keys += 1
-        pending.append(Pending(key: keys, text: display ?? text, spoken: spoken, message: display == nil ? nil : text))
+        pending.append(Pending(key: keys, text: display ?? text, spoken: spoken, message: display == nil ? nil : text, after: confirmed.count))
         return keys
+    }
+
+    /// The Mac took the message: it waits for the transcript, and nothing but the transcript's copy removes it.
+    public mutating func markSent(key: Int) {
+        pending = pending.map { var p = $0; if p.key == key { p.sent = true; p.failed = false }; return p }
+    }
+
+    /// The latest message on its way with this text, if any.
+    public func pendingKey(_ text: String) -> Int? {
+        pending.last { PendingMatch.normal($0.text) == PendingMatch.normal(text) }?.key
     }
 
     public mutating func dropPending(_ text: String) {
@@ -267,7 +304,7 @@ public struct ChatLog: Equatable, Sendable {
     }
 
     public mutating func failPending(key: Int) {
-        pending = pending.map { var p = $0; if p.key == key { p.failed = true }; return p }
+        pending = pending.map { var p = $0; if p.key == key { p.failed = true; p.sent = false }; return p }
     }
 
     /// A failed message goes again: its text, what the chat shows for it (nil: the text), and whether it was said, or
@@ -284,4 +321,24 @@ public struct ChatLog: Equatable, Sendable {
     }
 
     public mutating func reset() { self = ChatLog() }
+}
+
+/// Whether a transcript message is the Mac's copy of one the phone sent: the same words once case, spacing and
+/// punctuation are set aside, in the body or the text, or (said out loud) inside what the Mac stored around them.
+public enum PendingMatch {
+    public static func normal(_ text: String) -> String {
+        text.lowercased()
+            .replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    public static func matches(_ text: String, message: String? = nil, spoken: Bool = false, item: ChatItem) -> Bool {
+        guard item.role == "user", item.from == nil else { return false }
+        let wanted = [text, message].compactMap { $0 }.map(normal).filter { !$0.isEmpty }
+        guard !wanted.isEmpty else { return false }
+        let have = [normal(item.body), normal(item.text)]
+        if wanted.contains(where: { have.contains($0) }) { return true }
+        guard spoken else { return false }
+        return wanted.contains { w in w.count >= 8 && have.contains { $0.contains(w) } }
+    }
 }
