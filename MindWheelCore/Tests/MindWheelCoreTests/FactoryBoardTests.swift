@@ -149,6 +149,36 @@ final class FactoryFinishTests: XCTestCase {
     }
 }
 
+final class FactoryBoardTrackerAskTests: XCTestCase {
+    func testASessionWaitThatAsksAboutTheBoardCarriesItsWorkItemCard() throws {
+        let b = FactoryBoard.parse(parseJSONObject(#"""
+        {"factory": {"id": "f1", "name": "Pixel", "status": "running"},
+         "lanes": [{"id": "needsYou", "title": "Needs you", "count": 2, "cards": [
+           {"workItem": 7, "title": "Glide", "kind": "task", "lane": "needsYou", "session": "s7",
+            "waits": {"kind": "session", "text": "A pull request was made for #7. Move it on the board?",
+                      "options": ["Move to In PR (stays In Progress)", "Leave it"],
+                      "trackerAsk": {"workItem": 7, "title": "Glide", "type": "Bug", "event": "pr", "current": "In Progress",
+                                     "states": [{"name": "In Progress", "category": "InProgress"}, {"name": "Resolved", "category": "Resolved"}],
+                                     "column": "Active", "columns": [{"name": "Active", "state": "In Progress"}, {"name": "In PR", "state": "In Progress"}],
+                                     "suggestedColumn": "In PR", "tracker": "Azure DevOps", "remember": [{"title": "Every time for Bugs in Shop"}],
+                                     "options": ["Move to In PR (stays In Progress)", "Leave it"]}}},
+           {"workItem": 8, "title": "Plain", "kind": "task", "lane": "needsYou", "session": "s8",
+            "waits": {"kind": "session", "text": "Which one?", "options": []}}]}]}
+        """#)!)
+        let w = try XCTUnwrap(b.card(7)?.waits)
+        let ask = try XCTUnwrap(w.trackerAsk)
+        XCTAssertEqual(ask.workItem, 7)
+        XCTAssertEqual(ask.primary, .column("In PR"))
+        XCTAssertEqual(ask.primary.map(ask.title), "Move to In PR (stays In Progress)")
+        XCTAssertEqual(w.options, ["Move to In PR (stays In Progress)", "Leave it"])
+        XCTAssertTrue(w.line.hasPrefix("Move #7 on the board? · Glide · Bug · In Progress · column Active"))
+        let params = TrackerAsk.params(session: "s7", target: ask.primary, choice: 0, ask: ask)
+        XCTAssertEqual(params.string("column"), "In PR")
+        XCTAssertNil(b.card(8)?.waits?.trackerAsk)
+        XCTAssertEqual(b.card(8)?.waits?.line, "Asks: Which one?")
+    }
+}
+
 final class NeedsYouTextTests: XCTestCase {
     func testLongQuestionsFold() {
         XCTAssertFalse(NeedsYouText.isLong("Which database?"))

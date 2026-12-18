@@ -678,6 +678,10 @@ struct FactoryItemView: View {
                     return o?.ok == true
                 }
             }
+        } else if let w = c.waits, let ask = w.trackerAsk, let s = c.session {
+            // Its session asks whether to move the work item on the board: the same card as in the session.
+            TrackerAskCard(session: s, ask: ask) { await source.load(app) }
+                .transition(.opacity.combined(with: .move(edge: .top)))
         } else if let w = c.waits, !w.isReview, !HiddenWaits.shared.hides(card: c) {
             WaitsCard(waits: w, card: c, busy: busy, lock: w.kind == "question" ? nil : lock,
                       answer: { a in

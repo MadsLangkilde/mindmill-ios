@@ -124,6 +124,12 @@ public struct TrackerAsk: Equatable, Sendable, Hashable {
         [type, current, column.map { "column \($0)" } ?? "", tracker].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// A line for a board card or a Needs you row: "Move #7311 on the board? · Login fails · Bug · In Progress · column
+    /// Active".
+    public var line: String {
+        [header, title, type, current, column.map { "column \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// What happened that it asks about.
     public var happened: String {
         switch event {

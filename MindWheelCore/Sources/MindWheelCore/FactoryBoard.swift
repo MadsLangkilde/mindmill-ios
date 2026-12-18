@@ -84,15 +84,18 @@ public struct FactoryBoard: Equatable, Sendable {
         public var question: String?
         public var pr: ReviewPR?
         public var previews: ChatPreviews?
+        /// Its session asks whether to move the work item on the board: shown as the work item card, never a field.
+        public var trackerAsk: TrackerAsk?
 
         public init(kind: String, text: String, options: [String] = [], question: String? = nil, pr: ReviewPR? = nil,
-                    previews: ChatPreviews? = nil) {
+                    previews: ChatPreviews? = nil, trackerAsk: TrackerAsk? = nil) {
             self.kind = kind
             self.text = text
             self.options = options
             self.question = question
             self.pr = pr
             self.previews = previews
+            self.trackerAsk = trackerAsk
         }
 
         public var isReview: Bool { kind == FactoryReview.kind }
@@ -110,7 +113,7 @@ public struct FactoryBoard: Equatable, Sendable {
             switch kind {
             case "blocked": return title
             case FactoryReview.kind: return text.isEmpty ? title : text
-            default: return "Asks: \(text)"
+            default: return trackerAsk?.line ?? "Asks: \(text)"
             }
         }
 
@@ -186,7 +189,8 @@ public struct FactoryBoard: Equatable, Sendable {
             p.int("number").map { ReviewPR(number: $0, url: blankToNil(p.string("url")), title: p.string("title") ?? "") }
         }
         return Waits(kind: w.string("kind") ?? "session", text: w.string("text") ?? "", options: w.strings("options"),
-                     question: w.text("question"), pr: pr, previews: ChatPreviews.parse(w.obj("previews")))
+                     question: w.text("question"), pr: pr, previews: ChatPreviews.parse(w.obj("previews")),
+                     trackerAsk: TrackerAsk.parse(w.obj("trackerAsk")))
     }
 
     private static func card(_ o: JSONObject) -> Card? {
