@@ -152,6 +152,6 @@ public final class RpcChannel {
         binarySender = nil
         let waiting = pending
         pending = [:]
-        waiting.values.forEach { $0.resume(throwing: RemoteError(ErrorCode.offline, message)) }
+        waiting.values.forEach { $0.resume(throwing: RemoteError(ErrorCode.interrupted, message)) }
     }
 }

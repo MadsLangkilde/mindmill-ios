@@ -75,21 +75,29 @@ public final class Reloads {
     }
 }
 
-/// Turns a burst of asks (the Mac's events while a session talks) into one run: at once when it hasn't run for
-/// `every` seconds, else as soon as that is over. Asks before then join the run waiting.
+/// Turns a burst of asks (the Mac's events while a session talks) into one run: `settle` seconds after the first ask
+/// (so the rest of the burst joins it) when it hasn't run for `every` seconds, else as soon as that is over. Asks
+/// before then join the run waiting.
 @MainActor
 public final class Coalesce {
+    /// How long a burst of the Mac's events gets to finish before the one load it causes.
+    public static let burst: TimeInterval = 0.3
+
     public let every: TimeInterval
+    public let settle: TimeInterval
     private var last = Date.distantPast
     private var waiting: Task<Void, Never>?
 
-    public init(every: TimeInterval) { self.every = every }
+    public init(every: TimeInterval, settle: TimeInterval = 0) {
+        self.every = every
+        self.settle = settle
+    }
 
     public var isWaiting: Bool { waiting != nil }
 
     public func ask(_ work: @escaping @MainActor () async -> Void) {
         guard waiting == nil else { return }
-        let delay = max(0, every - Date().timeIntervalSince(last))
+        let delay = max(settle, every - Date().timeIntervalSince(last))
         waiting = Task { @MainActor [weak self] in
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard let self, !Task.isCancelled else { return }

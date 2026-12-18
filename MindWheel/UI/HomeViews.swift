@@ -356,7 +356,8 @@ struct MoreView: View {
         var badge = 0
     }
 
-    private var mode: Mode { navigator.state.mode }
+    @Environment(\.treeMode) private var treeMode
+    private var mode: Mode { treeMode ?? navigator.state.mode }
 
     var body: some View {
         let kb = Set(app.connection.lastHello?.sections ?? [])
@@ -425,6 +426,10 @@ struct MoreView: View {
             rows.append(Row(title: "Voice", subtitle: "Talk to MindWheel, hands free", symbol: "waveform", route: .voice))
         }
         rows.append(Row(title: "Projects", subtitle: "The Mac's projects: their folders and scopes", symbol: "folder", route: .projects))
+        if app.updates.available(app) {
+            rows.append(Row(title: "Update MindWheel", subtitle: "MindWheel \(app.connection.lastHello?.appVersion ?? "") on \(app.connection.pairedMacName ?? "your Mac")"
+                .replacingOccurrences(of: "  ", with: " "), symbol: "arrow.down.circle", route: .updateMindWheel))
+        }
         if let i = app.connection.lastHello?.instance {
             rows.append(Row(title: "Instances", subtitle: "Knowledge bases of their own, one open at a time. Open: \(i.name)", symbol: "square.stack.3d.up",
                             route: .instances))

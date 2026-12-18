@@ -91,6 +91,8 @@ public enum Route: Hashable, Sendable {
     case diagram(title: String, source: String)
     /// The Mac's voice providers and keys, and the phone's own voice options.
     case voiceSettings
+    /// Updating MindWheel on the Mac from the phone.
+    case updateMindWheel
     /// New tasks without a session, in `scope` (nil: the phone's project), queued in `factory` when given.
     case newTask(scope: String? = nil, factory: String? = nil)
     /// A session started outside MindWheel (a terminal, Claude desktop): what was said in it, and carrying it on here.

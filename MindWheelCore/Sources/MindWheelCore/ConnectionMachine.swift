@@ -98,9 +98,12 @@ public struct HelloInfo: Equatable, Sendable {
     /// Whose MindWheel it is, and who the phone is to it (`you.owner` is true on the owner's own phones).
     public var owner: PersonRef?
     public var youOwner: Bool
+    /// The running MindWheel's version ("2026.12.18"); nil from older Macs and development builds.
+    public var appVersion: String?
 
     public init(name: String, version: Int = 1, brain: String = "Claude", scope: String? = nil, scopes: [Scope] = [], sections: [String] = [],
-                instance: InstanceRef? = nil, launcherPort: Int? = nil, features: Set<String> = [], owner: PersonRef? = nil, youOwner: Bool = true) {
+                instance: InstanceRef? = nil, launcherPort: Int? = nil, features: Set<String> = [], owner: PersonRef? = nil, youOwner: Bool = true,
+                appVersion: String? = nil) {
         self.name = name
         self.version = version
         self.brain = brain
@@ -112,6 +115,7 @@ public struct HelloInfo: Equatable, Sendable {
         self.features = features
         self.owner = owner
         self.youOwner = youOwner
+        self.appVersion = appVersion
     }
 
     public func has(_ feature: String) -> Bool { features.contains(feature) }
@@ -125,7 +129,7 @@ public struct HelloInfo: Equatable, Sendable {
                   instance: InstanceRef.parse(o.obj("instance")),
                   launcherPort: o.obj("launcher").int("port").flatMap { (1...65535).contains($0) ? $0 : nil },
                   features: Set(o.strings("features")), owner: PersonRef.parse(o.obj("owner")),
-                  youOwner: o.obj("you").bool("owner") ?? true)
+                  youOwner: o.obj("you").bool("owner") ?? true, appVersion: o.string("appVersion").flatMap { $0.isEmpty ? nil : $0 })
     }
 }
 
@@ -257,7 +261,7 @@ public enum AppRestartAnswer: Equatable, Sendable {
 
     /// `wasOpen`: the connection was up when it was asked, so a closed one means MindWheel already went to restart.
     public static func from(_ e: RemoteError, wasOpen: Bool) -> AppRestartAnswer {
-        if e.code == ErrorCode.offline && wasOpen { return .restarting }
+        if (e.code == ErrorCode.offline || e.code == ErrorCode.interrupted) && wasOpen { return .restarting }
         if e.isOffline { return .noAnswer }
         if e.isUnknownMethod { return .tooOld }
         return .failed(e.userMessage)

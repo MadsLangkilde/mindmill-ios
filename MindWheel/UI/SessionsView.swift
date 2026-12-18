@@ -206,6 +206,8 @@ struct SessionsView: View {
                         if let w = s.waitsFor { Text(w).font(.footnote).foregroundStyle(.primary).lineLimit(2) }
                     } else if s.canBeArchived {
                         TintChip(text: "Can be archived", foreground: Brand.teal, background: Brand.teal.opacity(0.12))
+                    } else if let q = s.waitsForReply, !s.working {
+                        Text("Waiting for your reply: \(q)").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                     }
                     if (!needs && s.working) || limit != nil || landing != nil {
                         FlowLayout {

@@ -95,54 +95,60 @@ final class Navigator {
 }
 
 /// The paired app: Plan and Build as two apps in one. Each mode has its own tabs (Home, three places, More), its own
-/// Home and its own accent; Plan | Build at the top of every tab's root switches the whole app around.
+/// Home and its own accent; Plan | Build at the top of every tab's root switches the whole app around. Both modes stay
+/// built once seen, the one not shown hidden, so switching only cross-fades: no screen is built again and nothing is
+/// fetched again (a hidden mode catches up on the Mac's events once it shows).
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var navigator: Navigator
+    @State private var built: Set<Mode>
 
-    init(mode: Mode) { _navigator = State(initialValue: Navigator(mode: mode)) }
+    init(mode: Mode) {
+        _navigator = State(initialValue: Navigator(mode: mode))
+        _built = State(initialValue: [mode])
+    }
 
     private var mode: Mode { navigator.state.mode }
     private var kb: Set<String> { Set(app.connection.lastHello?.sections ?? []) }
 
     var body: some View {
         let bar = app.bar(mode)
-        let badges = TabBadges.badges(mode, sections: app.structure.sections(mode), bar: bar, extras: app.badgeExtras(mode))
         ZStack {
-            TabView(selection: Binding(get: { navigator.state.tab }, set: { id in select(id, in: bar) })) {
-                ForEach(bar) { place in
-                    Tab(value: place.id) {
-                        stack(place)
-                    } label: {
-                        Label { Text(place.tabTitle) } icon: {
-                            Image(systemName: place.symbol).environment(\.symbolVariants, navigator.state.tab == place.id ? .fill : .none)
-                        }
-                    }
-                    .badge(badges[place.id] ?? 0)
-                    .accessibilityLabel(place.title)
+            ForEach(Mode.allCases, id: \.self) { m in
+                if built.contains(m) || m == mode {
+                    let shown = m == mode
+                    tabs(m)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                        .accessibilityHidden(!shown)
+                        .environment(\.treeMode, m)
+                        .environment(\.treeShown, shown)
+                        .zIndex(shown ? 1 : 0)
                 }
             }
-            .tabViewStyle(.sidebarAdaptable)
-            .tint(Brand.accent(mode))
-            .environment(\.modeFill, Brand.fill(mode))
-            .id(mode)
-            .transition(reduceMotion ? .identity : .opacity)
             .blur(radius: app.overlay.shown ? 5 : 0)
             .animation(.easeInOut(duration: 0.3), value: app.overlay.shown)
-            ConnectionOverlay()
+            ConnectionOverlay().zIndex(2)
         }
         .sheet(isPresented: Binding(get: { app.showingMacPicker }, set: { app.showingMacPicker = $0 })) {
             NavigationStack { MacChooser() }.tint(Brand.accent(mode))
         }
+        .fullScreenCover(isPresented: Binding(get: { app.updates.screenShown }, set: { if !$0 { app.updates.close() } })) {
+            UpdateProgressView().environment(app).tint(Brand.accent(mode))
+        }
         .environment(navigator)
         .environment(\.switchMode) { m in
             app.homeEditing = false
+            built.insert(m)
             navigator.switchMode(m, animated: !reduceMotion)
         }
         .sensoryFeedback(.selection, trigger: mode)
         .modifier(EndLiveWhenLeft(state: navigator.state))
-        .onChange(of: navigator.state.mode) { _, m in if app.mode != m { app.setMode(m) } }
+        .onChange(of: navigator.state.mode) { _, m in
+            built.insert(m)
+            if app.mode != m { app.setMode(m) }
+        }
         .onChange(of: navigator.state.tab) { _, t in if t != NavState.home { app.homeEditing = false } }
         .onChange(of: app.mode) { _, m in if navigator.state.mode != m { navigator.state.switchMode(m) } }
         .onChange(of: bar.map(\.id)) { _, ids in navigator.state.keep(ids, in: mode) }
@@ -158,6 +164,35 @@ struct MainView: View {
             Navigator.shown = navigator
             openPending(app.pendingRoute)
         }
+        .task(id: app.connection.state.isConnected) {
+            // The other mode is built quietly once the shown one has settled, so even the first switch is instant.
+            guard app.connection.state.isConnected, built.count < Mode.allCases.count else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            built.formUnion(Mode.allCases)
+        }
+    }
+
+    /// Mode `m`'s tab bar and stacks, as that mode left them.
+    private func tabs(_ m: Mode) -> some View {
+        let bar = app.bar(m)
+        let badges = TabBadges.badges(m, sections: app.structure.sections(m), bar: bar, extras: app.badgeExtras(m))
+        return TabView(selection: Binding(get: { navigator.state.tab(in: m) }, set: { id in if m == mode { select(id, in: bar) } })) {
+            ForEach(bar) { place in
+                Tab(value: place.id) {
+                    stack(place, in: m)
+                } label: {
+                    Label { Text(place.tabTitle) } icon: {
+                        Image(systemName: place.symbol).environment(\.symbolVariants, navigator.state.tab(in: m) == place.id ? .fill : .none)
+                    }
+                }
+                .badge(badges[place.id] ?? 0)
+                .accessibilityLabel(place.title)
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .tint(Brand.accent(m))
+        .environment(\.modeFill, Brand.fill(m))
     }
 
     private func select(_ id: String, in bar: [PhonePlace]) {
@@ -175,9 +210,10 @@ struct MainView: View {
         navigator.open(t, root: place.root(mode: t.mode, kbSections: kb))
     }
 
-    private func stack(_ place: PhonePlace) -> some View {
-        let root = place.root(mode: mode, kbSections: kb)
-        return NavigationStack(path: Binding(get: { navigator.state.path(place.id) }, set: { navigator.state.setPath($0, tab: place.id) })) {
+    private func stack(_ place: PhonePlace, in m: Mode) -> some View {
+        let root = place.root(mode: m, kbSections: kb)
+        return NavigationStack(path: Binding(get: { navigator.state.path(place.id, in: m) },
+                                             set: { p in if m == navigator.state.mode { navigator.state.setPath(p, tab: place.id) } })) {
             RouteView(route: root, isRoot: true, tab: place.id, go: navigator.go, replace: navigator.replace)
                 .navigationDestination(for: Route.self) { r in
                     RouteView(route: r, isRoot: false, tab: place.id, go: navigator.go, replace: navigator.replace)
@@ -197,7 +233,8 @@ struct RouteView: View {
     let go: (Route) -> Void
     var replace: (Route) -> Void = { _ in }
 
-    private var mode: Mode { navigator.state.mode }
+    @Environment(\.treeMode) private var treeMode
+    private var mode: Mode { treeMode ?? navigator.state.mode }
 
     var body: some View {
         ScreenView(route: route)
@@ -291,7 +328,7 @@ extension EnvironmentValues {
     }
 }
 
-/// While a usage limit is reached: an amber banner with an hourglass, on every screen, until it is lifted.
+/// While a usage limit is reached: a quiet slate banner with an hourglass, on every screen, until it is lifted.
 struct LimitBanner: View {
     @Environment(AppModel.self) private var app
 
@@ -319,7 +356,7 @@ struct LimitBanner: View {
     }
 }
 
-/// A usage limit in a line, in amber with an hourglass: where it stopped a session, or why the message box waits.
+/// A usage limit in a line, in slate with an hourglass: where it stopped a session, or why the message box waits.
 struct LimitLine: View {
     let text: String
 

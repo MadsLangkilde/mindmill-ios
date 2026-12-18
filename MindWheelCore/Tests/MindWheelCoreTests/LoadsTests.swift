@@ -54,6 +54,20 @@ final class LoadsTests: XCTestCase {
         XCTAssertGreaterThan(Date().timeIntervalSince(start), 0.1)
     }
 
+    func testABurstOfSessionEventsIsOneListLoadAfterItSettles() async throws {
+        let c = Coalesce(every: 2, settle: 0.05)
+        var loads = 0
+        let start = Date()
+        for i in 0..<12 {
+            c.ask { loads += 1 }
+            if i % 3 == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        while c.isWaiting { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(loads, 1, "one sessions.list for the whole burst")
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(start), 0.05, "it waited for the burst to settle")
+        XCTAssertEqual(Coalesce.burst, 0.3)
+    }
+
     func testACancelledRunNeverHappens() async throws {
         let c = Coalesce(every: 10)
         var runs = 0

@@ -2,9 +2,10 @@ import MindWheelCore
 import SwiftUI
 import UIKit
 
-/// MindWheel's palette: the mark's teal on warm cream, a light teal on the night of dark mode. Coral only marks what
-/// needs you, green-teal what runs, green what's done, amber what is held up but not by you (a usage limit, code not in
-/// main yet); the same roles as the Android app's `Theme.kt`.
+/// MindWheel's palette: the mark's teal on warm cream, a light teal on the night of dark mode; Build in violet on
+/// graphite. Coral only marks what needs you (the tiny count spark), green-teal what runs, green what's done, a quiet
+/// slate what is held up but not by you (a usage limit, code not in main yet). No amber or orange anywhere; the same
+/// roles as the Android app's `Theme.kt`.
 enum Brand {
     /// The brand teal for text, symbols and tints: deep in light mode, light in dark mode (as `AccentColor`).
     static let teal = dynamic(light: UIColor(red: 0x0B / 255, green: 0x4F / 255, blue: 0x5C / 255, alpha: 1),
@@ -16,11 +17,11 @@ enum Brand {
                                 dark: UIColor(red: 0xFF / 255, green: 0x8A / 255, blue: 0x65 / 255, alpha: 1))
     static let sparkOnTeal = Color(red: 0xFF / 255, green: 0x8A / 255, blue: 0x65 / 255)
     static let accent = teal
-    /// Build's accent: amber beside Plan's teal, readable as text on the off-white and on ink.
-    static let build = dynamic(light: UIColor(red: 0xB4 / 255, green: 0x53 / 255, blue: 0x09 / 255, alpha: 1),
-                                dark: UIColor(red: 0xF5 / 255, green: 0x9E / 255, blue: 0x0B / 255, alpha: 1))
-    /// The deep amber in both modes, for fills that carry white text.
-    static let buildFill = Color(red: 0xB4 / 255, green: 0x53 / 255, blue: 0x09 / 255)
+    /// Build's accent: violet beside Plan's teal, readable as text on the off-white and on graphite.
+    static let build = dynamic(light: UIColor(red: 0x6D / 255, green: 0x28 / 255, blue: 0xD9 / 255, alpha: 1),
+                                dark: UIColor(red: 0xA7 / 255, green: 0x8B / 255, blue: 0xFA / 255, alpha: 1))
+    /// The deep violet in both modes, for fills that carry white text.
+    static let buildFill = Color(red: 0x6D / 255, green: 0x28 / 255, blue: 0xD9 / 255)
 
     /// Each mode's accent: the switch, the selected tab, primary buttons.
     static func accent(_ mode: Mode) -> Color { mode == .plan ? accent : build }
@@ -42,15 +43,13 @@ enum Brand {
     static let done = dynamic(light: UIColor(red: 0x2E / 255, green: 0x6B / 255, blue: 0x30 / 255, alpha: 1),
                                dark: UIColor(red: 0x9C / 255, green: 0xD6 / 255, blue: 0x9A / 255, alpha: 1))
     static let heroText = Color.white
-    /// The badge on a place with things that wait for the user (`AttentionBadge`), in light and dark.
-    static let attention = Color(red: 0xE6 / 255, green: 0x51 / 255, blue: 0x00 / 255)
-    /// Amber: held up, but not by you.
-    static let waiting = dynamic(light: UIColor(red: 0xA8 / 255, green: 0x62 / 255, blue: 0x00 / 255, alpha: 1),
-                                  dark: UIColor(red: 0xFF / 255, green: 0xB7 / 255, blue: 0x4D / 255, alpha: 1))
-    static let waitingContainer = dynamic(light: UIColor(red: 0xFF / 255, green: 0xE8 / 255, blue: 0xC2 / 255, alpha: 1),
-                                           dark: UIColor(red: 0x5A / 255, green: 0x3A / 255, blue: 0x00 / 255, alpha: 1))
-    static let onWaitingContainer = dynamic(light: UIColor(red: 0x4A / 255, green: 0x28 / 255, blue: 0x00 / 255, alpha: 1),
-                                             dark: UIColor(red: 0xFF / 255, green: 0xDD / 255, blue: 0xB0 / 255, alpha: 1))
+    /// Slate: held up, but not by you. Neutral on purpose: nothing for the user to do.
+    static let waiting = dynamic(light: UIColor(red: 0x4B / 255, green: 0x55 / 255, blue: 0x63 / 255, alpha: 1),
+                                  dark: UIColor(red: 0xAE / 255, green: 0xB8 / 255, blue: 0xC4 / 255, alpha: 1))
+    static let waitingContainer = dynamic(light: UIColor(red: 0xE6 / 255, green: 0xE9 / 255, blue: 0xEE / 255, alpha: 1),
+                                           dark: UIColor(red: 0x26 / 255, green: 0x2D / 255, blue: 0x35 / 255, alpha: 1))
+    static let onWaitingContainer = dynamic(light: UIColor(red: 0x27 / 255, green: 0x2E / 255, blue: 0x37 / 255, alpha: 1),
+                                             dark: UIColor(red: 0xDD / 255, green: 0xE3 / 255, blue: 0xEA / 255, alpha: 1))
 
     static func dynamic(light: UIColor, dark: UIColor) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
@@ -72,7 +71,8 @@ enum ItemStatus {
     }
 }
 
-/// How many things in a place wait for the user: an orange count, white and bold, 99+ at most. Nothing when none.
+/// How many things in a place wait for the user: the coral spark with the count, white and bold, 99+ at most. Nothing
+/// when none.
 struct AttentionBadge: View {
     let count: Int
 

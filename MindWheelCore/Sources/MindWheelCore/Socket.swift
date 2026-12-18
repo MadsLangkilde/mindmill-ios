@@ -19,6 +19,12 @@ public protocol SocketLink: AnyObject {
     func send(_ text: String) -> Bool
     func send(_ data: Data) -> Bool
     func close()
+    /// A WebSocket ping: true when its pong (or anything else) came within `timeout`.
+    func ping(timeout: TimeInterval) async -> Bool
+}
+
+public extension SocketLink {
+    func ping(timeout: TimeInterval) async -> Bool { true }
 }
 
 /// Opens WebSockets; the real one pins the Mac's certificate, tests use a fake.
@@ -58,6 +64,8 @@ final class URLSessionSocket: NSObject, SocketLink {
     private var isOpen = false
     private var isClosed = false
     private var pinger: Task<Void, Never>?
+    /// Bumps with every frame that arrives: anything heard counts as a pong.
+    private var heard = 0
 
     /// The leaf certificate's fingerprint, as seen; with no `pin`, any certificate is taken and only noted.
     var seenFingerprint: String? { delegate.seen }
@@ -86,14 +94,32 @@ final class URLSessionSocket: NSObject, SocketLink {
         }
         receive()
         pinger = Task { @MainActor [weak self] in
+            var live = Liveness()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
-                guard let self, !self.isClosed else { return }
-                self.task.sendPing { error in
-                    if error != nil { Task { @MainActor [weak self] in self?.ended(error) } }
+                try? await Task.sleep(nanoseconds: UInt64(Liveness.every * 1_000_000_000))
+                guard let self, !self.isClosed, !Task.isCancelled else { return }
+                let ok = await self.ping(timeout: Liveness.pongWait)
+                if self.isClosed { return }
+                if !live.after(answered: ok) {
+                    self.ended(URLError(.timedOut))
+                    return
                 }
             }
         }
+    }
+
+    func ping(timeout: TimeInterval) async -> Bool {
+        guard isOpen, !isClosed else { return false }
+        let before = heard
+        let answered = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            let once = Once(c)
+            task.sendPing { error in once.resume(error == nil) }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(max(0.1, timeout) * 1_000_000_000))
+                once.resume(false)
+            }
+        }
+        return answered || heard != before
     }
 
     fileprivate func didOpen() {
@@ -125,6 +151,7 @@ final class URLSessionSocket: NSObject, SocketLink {
         task.receive { [weak self] result in
             Task { @MainActor [weak self] in
                 guard let self, !self.isClosed else { return }
+                if case .success = result { self.heard &+= 1 }
                 switch result {
                 case .success(.string(let s)): self.events.text(s); self.receive()
                 case .success(.data(let d)): self.events.data(d); self.receive()

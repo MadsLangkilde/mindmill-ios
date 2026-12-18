@@ -18,7 +18,7 @@ final class FactoryBoardSource {
     private(set) var finishing: Set<Int> = []
     @ObservationIgnored private let reloads = Reloads()
     @ObservationIgnored private var refreshNext = false
-    @ObservationIgnored private let changes = Coalesce(every: 3)
+    @ObservationIgnored private let changes = Coalesce(every: 3, settle: Coalesce.burst)
 
     init(id: String) { self.id = id }
 
@@ -110,15 +110,18 @@ final class FactoryBoardSource {
 struct FactoryBoardView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.navigate) private var navigate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     let name: String
     @State private var pending: String?
+    @Namespace private var cards
 
     private var source: FactoryBoardSource { app.board(id) }
 
     private var asList: Bool { app.settings.boardLayout == "list" }
 
     var body: some View {
+        ScrollViewReader { reader in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let b = source.shown {
@@ -126,11 +129,17 @@ struct FactoryBoardView: View {
                     MainCard(board: b)
                     HowItWorks(board: b)
                     layoutPicker
-                    if asList {
-                        ForEach(b.lanes) { lane in LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish) }
-                    } else {
-                        lanes(b)
+                    Group {
+                        if asList {
+                            ForEach(b.lanes) { lane in
+                                LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish, answer: answer(b), cards: cards)
+                                    .id("lane-\(lane.id)")
+                            }
+                        } else {
+                            lanes(b)
+                        }
                     }
+                    .animation(.motion(reduceMotion), value: b.lanes.map { $0.cards.map(\.workItem) })
                 } else if let f = source.failure {
                     ErrorRetry(message: f) { Task { await source.load(app, refresh: true) } }
                 } else {
@@ -138,6 +147,12 @@ struct FactoryBoardView: View {
                 }
             }
             .padding()
+        }
+        #if DEBUG
+        .onChange(of: source.shown != nil) { _, shown in
+            if shown, let lane = ProcessInfo.processInfo.environment["MINDWHEEL_BOARD_LANE"] { reader.scrollTo("lane-\(lane)", anchor: .top) }
+        }
+        #endif
         }
         .background(Brand.background)
         .refreshable { await source.load(app, refresh: true) }
@@ -156,6 +171,21 @@ struct FactoryBoardView: View {
     private var queue: CardQueue {
         CardQueue(available: app.quickWork, pending: source.queueing) { c, choice in
             Task { await source.queue(app, workItem: c.workItem, remove: choice == .unqueue) }
+        }
+    }
+
+    /// A factory's question answered from its card: `factory.answer`; a session's, sent to the session.
+    private func answer(_ b: FactoryBoard) -> CardAnswer {
+        CardAnswer { c, text in
+            guard let w = c.waits else { return }
+            if w.kind == "question", let q = w.question {
+                run("factory.answer", jsonOf(("question", q), ("answer", text)))
+            } else if let s = c.session {
+                Task {
+                    do { _ = try await app.call("session.send", jsonOf(("id", s), ("text", text))) } catch { app.notSent(error) }
+                    await source.load(app)
+                }
+            }
         }
     }
 
@@ -218,7 +248,7 @@ struct FactoryBoardView: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(b.lanes) { lane in
-                    LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish)
+                    LaneBody(lane: lane, open: open(b), queue: queue, review: review, finish: finish, answer: answer(b), cards: cards)
                         .padding(10)
                         .background(Brand.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                         .containerRelativeFrame(.horizontal) { w, _ in min(276, w - 24) }
@@ -360,12 +390,19 @@ private struct CardReview {
     let run: (FactoryBoard.Card, FactoryReview.Decision, String?) async -> Bool
 }
 
+/// Answering a card's question with one of its options.
+struct CardAnswer {
+    var run: (FactoryBoard.Card, String) -> Void = { _, _ in }
+}
+
 private struct LaneBody: View {
     let lane: FactoryBoard.Lane
     let open: (FactoryBoard.Card) -> Void
     let queue: CardQueue
     let review: CardReview
     var finish = CardFinish()
+    var answer = CardAnswer()
+    let cards: Namespace.ID
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -379,7 +416,11 @@ private struct LaneBody: View {
             if lane.cards.isEmpty {
                 Text(lane.empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 4)
             }
-            ForEach(lane.cards) { c in BoardCard(card: c, queue: queue, review: review, finish: finish) { open(c) } }
+            ForEach(lane.cards) { c in
+                BoardCard(card: c, queue: queue, review: review, finish: finish, answer: answer) { open(c) }
+                    .matchedGeometryEffect(id: c.workItem, in: cards)
+                    .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+            }
             if lane.more > 0 { Text(verbatim: "and \(lane.more) more").font(.footnote).foregroundStyle(.secondary) }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -404,7 +445,7 @@ struct FinishButton: View {
                 ProgressView().controlSize(.small)
                 Text("Moving to Done…").font(.footnote).foregroundStyle(.secondary)
             }
-        } else if card.canFinish {
+        } else if card.offersFinish {
             Button { finish.run(card) } label: { Label("Move to Done", systemImage: "checkmark.circle") }
                 .buttonStyle(.bordered)
                 .controlSize(compact ? .small : .regular)
@@ -419,6 +460,7 @@ private struct BoardCard: View {
     let queue: CardQueue
     let review: CardReview
     var finish = CardFinish()
+    var answer = CardAnswer()
     let open: () -> Void
 
     var body: some View {
@@ -433,14 +475,23 @@ private struct BoardCard: View {
                             .accessibilityLabel(c.bug ? "Bug" : "")
                         Text(verbatim: "#\(c.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Spacer(minLength: 4)
-                        if c.busy {
-                            Circle().fill(Brand.running).frame(width: 8, height: 8)
-                            Text("Working").font(.caption2).foregroundStyle(.secondary)
+                        switch c.activity {
+                        case .working?:
+                            PulsingDot(color: Brand.running, size: 7)
+                            Text("Working").font(.caption2.weight(.medium)).foregroundStyle(Brand.running)
+                        case .waiting?:
+                            StatusDot(color: Color.secondary.opacity(0.6), size: 7, glows: false)
+                            Text("Waiting").font(.caption2).foregroundStyle(.secondary)
+                        case nil:
+                            EmptyView()
                         }
                     }
                     Text(c.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(4).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let line = c.line, !line.isEmpty {
+                    if case let .waiting(what)? = c.activity {
+                        Text(what).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let line = c.line, !line.isEmpty {
                         Text(line).font(.footnote).foregroundStyle(needs ? Brand.needsYou : .secondary).lineLimit(3).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -465,8 +516,18 @@ private struct BoardCard: View {
             if let w = c.waits, FactoryReview.answerable(w, features: review.features), !hidden.hides(card: c) {
                 ReviewButtons(waits: w, pending: review.pending[c.workItem], compact: true) { await review.run(c, $0, $1) }
             }
+            if let w = c.waits, !w.isReview, w.kind != "blocked", !hidden.hides(card: c) {
+                let options = YesNo.options(w.text, given: w.options)
+                if !options.isEmpty {
+                    FlowLayout(spacing: 6) {
+                        ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                            Button(o) { answer.run(c, o) }.buttonStyle(.bordered).controlSize(.small)
+                        }
+                    }
+                }
+            }
             if let p = c.waits?.shownPreviews { PreviewsButton(previews: p).controlSize(.small) }
-            if c.canFinish || finish.pending.contains(c.workItem) { FinishButton(card: c, finish: finish, compact: true) }
+            if c.offersFinish || finish.pending.contains(c.workItem) { FinishButton(card: c, finish: finish, compact: true) }
             if let choice { QueueButton(choice: choice, pending: queue.pending[c.workItem]) { queue.run(c, choice) } }
         }
         .padding(10)
@@ -499,7 +560,8 @@ private struct QueueButton: View {
     }
 }
 
-/// Where an item's or a session's code is: in main green, a pull request blue, only on a branch amber, else grey.
+/// Where an item's or a session's code is: in main green, a pull request in the accent, only on a branch slate, else
+/// grey. Where it is wasn't worked out (`unknown`): no chip at all.
 struct LandingChip: View {
     let landing: Landing
 
@@ -626,7 +688,7 @@ struct FactoryItemView: View {
                       dismiss: dismissAction(w, c),
                       openSession: c.session.map { s in { navigate(.sessionChat(id: s, title: c.sessionTitle ?? c.title)) } })
         }
-        if c.canFinish || source.finishing.contains(c.workItem) {
+        if c.offersFinish || source.finishing.contains(c.workItem) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Already merged, or nothing more to do?").font(.subheadline.weight(.medium))
                 FinishButton(card: c, finish: CardFinish(pending: source.finishing) { card in
@@ -766,7 +828,7 @@ private struct WaitsCard: View {
             if w.kind == "blocked" {
                 if let openSession { Button("Open the session", action: openSession).buttonStyle(.borderedProminent) }
             } else {
-                ForEach(w.options, id: \.self) { o in
+                ForEach(YesNo.options(w.text, given: w.options), id: \.self) { o in
                     Button { answer(o) } label: { Text(o).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .disabled(busy || lock != nil)

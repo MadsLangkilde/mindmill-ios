@@ -1,8 +1,11 @@
 """Made-up answers for the fake Mac. Everything here is invented sample data."""
 import os
+import sys
 import time
 
 broadcast = lambda name, data: None  # noqa: E731  (set by the server)
+# Until when (time.time()) the fake Mac takes no connections, as while MindWheel restarts.
+down_until = 0
 
 
 class Failure(Exception):
@@ -147,7 +150,9 @@ def answer(method, p):
         return {"name": os.environ.get("MAC_NAME", "Fake Mac"), "version": 3, "brain": "Claude", "scope": scope["current"], "scopes": SCOPES,
                 "sections": ["notes", "inbox", "decisions", "meetings", "discussions", "ideas", "research", "facts", "followups", "references", "backlog"],
                 "instance": {"id": "work", "name": "Work"}, "launcher": {"port": 7880},
-                "features": ["liveVoiceTranscript", "queue", "senders", "testStop", "restart", "dismissQuestion", "archiveAsk", "quickWork", "factoryReview"],
+                "features": ["liveVoiceTranscript", "queue", "senders", "testStop", "restart", "dismissQuestion", "archiveAsk", "quickWork", "factoryReview", "update"]
+                + ([] if os.environ.get("FAKE_NO_STATS") else ["stats", "progress"]),
+                "appVersion": sys.modules["fixtures_update"].UPDATE["running"] if "fixtures_update" in sys.modules else None,
                 "owner": {"name": "Robin Example", "email": "robin@example.com", "words": "maple river lantern copper"},
                 "you": {"owner": True}}, []
     if method == "usage.get":

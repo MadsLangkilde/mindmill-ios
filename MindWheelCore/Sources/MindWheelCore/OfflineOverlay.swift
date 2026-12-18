@@ -4,7 +4,7 @@ import Foundation
 /// (a socket swapped after a network change) never flashes it, and away as soon as the Mac is back. It never changes
 /// anything beneath: `dropsDrag` says when a tile being dragged should be put down where it is.
 public struct OfflineOverlay: Equatable, Sendable {
-    public static let delay: TimeInterval = 1.5
+    public static let delay: TimeInterval = 4
 
     public let delay: TimeInterval
     /// Since when the Mac has been gone; nil while connected (or not paired).

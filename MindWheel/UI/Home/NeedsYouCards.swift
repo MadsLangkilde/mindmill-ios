@@ -110,6 +110,7 @@ struct SessionNeedsYouCard: View {
     @State private var dismissing = false
     @State private var answering: String?
     @State private var gone: Double?
+    @State private var own = ""
 
     var body: some View {
         if gone != session.updated {
@@ -141,21 +142,34 @@ struct SessionNeedsYouCard: View {
                     DismissQuestionButton(enabled: answering == nil) { dismiss() }
                 }
             }
-            if let p = reply?.item.previews { PreviewsBlock(previews: p) }
-            if !question.isEmpty {
-                FoldedQuestion(text: question, previews: reply?.item.previews)
-                    .font(.subheadline)
-            } else if let q = asks?.question ?? session.waitsFor {
-                FoldedQuestion(text: q).font(.subheadline)
-            }
-            if let options, app.sendLock == nil {
-                if let answering {
-                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Sending “\(answering)”…").font(.footnote).foregroundStyle(.secondary) }
-                } else {
-                    ChoiceButtons(choices: options, answer: answer)
+            if let tracker = session.trackerAsk {
+                TrackerAskCard(session: session.id, ask: tracker) { withAnimation { gone = session.updated } }
+            } else {
+                if let p = reply?.item.previews { PreviewsBlock(previews: p) }
+                let shown = !question.isEmpty ? question : (asks?.question ?? session.question?.text ?? session.waitsFor ?? "")
+                if !shown.isEmpty {
+                    FoldedQuestion(text: shown, previews: reply?.item.previews)
+                        .font(.subheadline)
                 }
-            } else if let asks, !asks.options.isEmpty, app.sendLock == nil {
-                ChoiceButtons(choices: ReplyChoices(options: asks.options), answer: answer)
+                if app.sendLock == nil {
+                    if let answering {
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Sending “\(answering)”…").font(.footnote).foregroundStyle(.secondary) }
+                    } else if session.state == "blocked" {
+                        Button("Open to allow or dismiss") { navigate(.sessionChat(id: session.id, title: session.title)) }.buttonStyle(.bordered)
+                    } else {
+                        if let options {
+                            ChoiceButtons(choices: options, answer: answer)
+                        } else if let asks, !asks.options.isEmpty {
+                            ChoiceButtons(choices: ReplyChoices(options: asks.options), answer: answer)
+                        } else {
+                            let simple = YesNo.options(shown, given: session.question?.options ?? [])
+                            if !simple.isEmpty {
+                                ChoiceButtons(choices: ReplyChoices(options: simple.map { ChoiceOption(label: $0) }), answer: answer)
+                            }
+                        }
+                        ownAnswer
+                    }
+                }
             }
         }
         .padding(12)
@@ -166,13 +180,35 @@ struct SessionNeedsYouCard: View {
         .task(id: "\(session.id)#\(session.updated)") { await load() }
     }
 
+    /// A box for an answer of one's own, under the options or alone for a question in prose.
+    private var ownAnswer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Your answer", text: $own, axis: .vertical)
+                .lineLimit(1...3)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.send)
+                .onSubmit(sendOwn)
+            Button(action: sendOwn) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                .disabled(own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Send your answer")
+        }
+    }
+
+    private func sendOwn() {
+        let t = own.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        own = ""
+        answer(t)
+    }
+
     private var source: String {
         [session.factoryText.map { "Factory: \($0)" } ?? (session.ask ? "Question" : session.space.prefix(1).uppercased() + session.space.dropFirst()),
          session.updatedDate.map { MessageTimes.label($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The reply the session waits on: at `asking` when the Mac says, else its latest reply.
+    /// The reply the session waits on: at `asking` when the Mac says, else its latest reply. A tracker ask needs none.
     private func load() async {
+        guard session.trackerAsk == nil else { return }
         let since = max(0, session.asking ?? (session.count - 4))
         guard let r = try? await app.call("session.get", jsonOf(("id", session.id), ("since", since))) else { return }
         let items = r.objects("items").enumerated().map { ChatItem.parse($0.element, id: since + $0.offset) }

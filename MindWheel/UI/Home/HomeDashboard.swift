@@ -18,16 +18,22 @@ struct HomeData {
     var myWork: [WorkItem]?
     var backlog: [WorkItem]?
     var outside: [OutsideSession]?
+    /// The Statistics tile's days (and the Factories tile's Done per day): from the Mac, or counted on the phone.
+    var stats: StatsSummary?
 
     @MainActor
-    static func load(_ app: AppModel, tiles: Set<TileId>) async -> HomeData {
+    static func load(_ app: AppModel, tiles: Set<TileId>, options: TileOptions = TileOptions()) async -> HomeData {
         let scope = app.currentScope
         let has: @Sendable (TileId...) -> Bool = { ids in !tiles.isDisjoint(with: ids) }
-        async let s = has(.needsYou, .recentPlan, .working) ? try? app.call("sessions.list") : nil
+        let macStats = app.hasFeature(StatsSummary.feature)
+        let statsDays = max(has(.statistics) ? options.range : 0, has(.factories) ? StatsRange.standard : 0)
+        let countHere = has(.statistics) && !macStats
+        async let st = macStats && statsDays > 0 ? try? app.call(StatsSummary.method, StatsSummary.params(days: statsDays)) : nil
+        async let s = has(.needsYou, .recentPlan, .working) || countHere ? try? app.call("sessions.list") : nil
         async let f = has(.factories, .needsYou) ? try? app.workData("factories.status", jsonOf(("scope", scope))) : nil
         async let e = has(.today) ? try? app.runAction("calendar.upcoming", jsonOf(("days", 1))) : nil
         async let p = has(.facts) ? try? PendingFacts.load { m, q in try await app.call(m, q) } : nil
-        async let b = has(.latestBuild) ? try? TestBuilds.shared.status(app, scope: scope) : nil
+        async let b = has(.latestBuild) || countHere ? try? TestBuilds.shared.status(app, scope: scope) : nil
         async let r = has(.pullRequests) ? try? app.runAction("prs.reviews") : nil
         async let pr = has(.pullRequests) ? try? app.workData("prs.list") : nil
         async let rm = has(.reminders) ? try? app.runAction("reminders.list") : nil
@@ -38,12 +44,19 @@ struct HomeData {
         async let all = has(.backlog) ? try? app.call("tracker.items", jsonOf(("scope", scope), ("mine", false))) : nil
         async let o = has(.outside) ? try? app.workData("outside.list") : nil
         let (ss, fs, ev, pf, bs, rv, prs, rms, fus, gs, ns, mw, bl, os) = await (s, f, e, p, b, r, pr, rm, fu, g, n, mine, all, o)
+        let sessions = ss?.objects("sessions").map(SessionInfo.parse)
+        let builds = bs.map { _ in TestBuilds.shared.deliveries(scope: scope) }
+        if let sessions { app.workingClock.observe(sessions) }
+        var stats = await st.map(StatsSummary.parse)
+        if stats == nil, countHere, sessions != nil || builds != nil {
+            stats = StatsSummary.fallback(sessions: sessions ?? [], builds: builds ?? [], days: options.range)
+        }
         return HomeData(
-            sessions: ss?.objects("sessions").map(SessionInfo.parse),
+            sessions: sessions,
             factories: fs.map { Factory.relevant($0.objects("factories").map(Factory.parse), scope: scope, allScopes: app.scopes) },
             events: ev.flatMap { $0.status == .done ? $0.data : nil },
             pending: pf,
-            builds: bs.map { _ in TestBuilds.shared.deliveries(scope: scope) },
+            builds: builds,
             reviews: rv.flatMap { $0.status == .done ? $0.data.objects("reviews") : nil },
             myPRs: prs?.objects("prs").map(PullRequest.parse),
             reminders: rms,
@@ -52,7 +65,8 @@ struct HomeData {
             notes: ns.map(\.notes),
             myWork: mw?.objects("items").map(WorkItem.parse),
             backlog: bl?.objects("items").map(WorkItem.parse),
-            outside: os.map { OutsideSession.list($0).filter { !$0.ignored } })
+            outside: os.map { OutsideSession.list($0).filter { !$0.ignored } },
+            stats: stats)
     }
 }
 
@@ -69,17 +83,21 @@ struct HomeView: View {
     @State private var adding = false
     @State private var dragging: TileId?
     @State private var dropped = 0
+    @State private var settingUp: TileId?
 
-    private var mode: Mode { navigator.state.mode }
+    @Environment(\.treeMode) private var treeMode
+    private var mode: Mode { treeMode ?? navigator.state.mode }
 
     var body: some View {
         let layout = app.home(mode)
         let editing = app.homeEditing
         let ids = Set(layout.tiles.map(\.id))
-        Loading(key: "\(mode.rawValue)#\(app.currentScope ?? "")#\(ids.map(\.rawValue).sorted().joined(separator: ","))", trigger: tick, perf: "home") {
-            await HomeData.load(app, tiles: ids)
+        let options = app.homeOptions(mode)
+        let range = ids.contains(.statistics) ? "#\(options.range)" : ""
+        Loading(key: "\(mode.rawValue)#\(app.currentScope ?? "")#\(ids.map(\.rawValue).sorted().joined(separator: ","))\(range)", trigger: tick, perf: "home") {
+            await HomeData.load(app, tiles: ids, options: options)
         } content: { d, _ in
-            grid(layout, data: d, editing: editing)
+            grid(layout, data: d, editing: editing, options: options)
         }
         .navigationTitle("Home")
         .toolbar {
@@ -92,11 +110,20 @@ struct HomeView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: dropped)
         .sensoryFeedback(.selection, trigger: editing)
         .sheet(isPresented: $adding) { AddTileSheet(mode: mode) }
+        .sheet(item: $settingUp) { id in TileOptionsSheet(id: id, mode: mode) }
+        #if DEBUG
+        .task {
+            if let t = ProcessInfo.processInfo.environment["MINDWHEEL_TILE_SHEET"].flatMap(TileId.init(rawValue:)), app.home(mode).contains(t), mode == navigator.state.mode {
+                try? await Task.sleep(for: .seconds(2))
+                settingUp = t
+            }
+        }
+        #endif
         .onChange(of: app.overlay.appearances) { _, _ in dragging = nil }
         .reload(on: ["session.changed", "factory.changed", "index.changed", "test.delivery", "outside.changed"], tick: $tick)
     }
 
-    private func grid(_ layout: DashboardLayout, data d: HomeData?, editing: Bool) -> some View {
+    private func grid(_ layout: DashboardLayout, data d: HomeData?, editing: Bool, options: TileOptions) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HomeHeader(mode: mode)
@@ -106,8 +133,8 @@ struct HomeView: View {
                 }
                 TileGridLayout(spacing: 12, textScale: TileText.scale(typeSize)) {
                     ForEach(layout.tiles) { t in
-                        TileView(tile: t, data: d, mode: mode, lifted: dragging == t.id)
-                            .modifier(TileEditing(tile: t, layout: layout, editing: editing, dragging: $dragging, dropped: $dropped))
+                        TileView(tile: t, data: d, mode: mode, options: options, lifted: dragging == t.id)
+                            .modifier(TileEditing(tile: t, layout: layout, editing: editing, dragging: $dragging, dropped: $dropped, settingUp: $settingUp))
                             .layoutValue(key: TileKey.self, value: t)
                     }
                 }
@@ -219,12 +246,14 @@ private struct TileEditing: ViewModifier {
     let editing: Bool
     @Binding var dragging: TileId?
     @Binding var dropped: Int
+    @Binding var settingUp: TileId?
 
     func body(content: Content) -> some View {
         if editing {
             content
                 .allowsHitTesting(false)
                 .overlay(alignment: .topLeading) { removeButton }
+                .overlay(alignment: .topTrailing) { if TileOptions.has(tile.id) { optionsButton } }
                 .overlay(alignment: .bottomTrailing) { sizeButton }
                 .modifier(Wiggle(on: !reduceMotion && dragging == nil, seed: tile.id.rawValue.count))
                 .scaleEffect(dragging == tile.id ? 0.96 : 1)
@@ -238,6 +267,7 @@ private struct TileEditing: ViewModifier {
                 .accessibilityAction(named: "Move earlier") { move(-1) }
                 .accessibilityAction(named: "Move later") { move(1) }
                 .accessibilityAction(named: "Change size") { cycle() }
+                .accessibilityAction(named: "Options") { if TileOptions.has(tile.id) { settingUp = tile.id } }
         } else {
             content
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -264,6 +294,22 @@ private struct TileEditing: ViewModifier {
         .buttonStyle(.plain)
         .offset(x: -14, y: -14)
         .accessibilityLabel("Remove \(tile.id.title)")
+    }
+
+    /// The tile's own options: the chart and what it counts, which factory, which build target.
+    private var optionsButton: some View {
+        Button { settingUp = tile.id } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Brand.fill(layout.mode), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .offset(x: 10, y: -10)
+        .accessibilityLabel("Options for \(tile.id.title)")
     }
 
     /// Cycles small → wide → large.
@@ -351,6 +397,10 @@ struct TileRow: Identifiable {
     var dot: Color?
     var route: Route?
     var session: SessionInfo?
+    /// The trailing text as a chip (Needs you's age).
+    var chip = false
+    /// A status icon at the end (a pull request's checks).
+    var mark: (symbol: String, color: Color)?
 }
 
 /// What a tile shows, whatever its size: a number and its label (small), and rows (wide, large).
@@ -364,6 +414,8 @@ struct TileContent {
     /// The number is the screen's one urgent thing (the Needs you count): coral.
     var urgent = false
     var numberDot: Color?
+    /// What it draws: a mini visual on a small tile, a chart over the rows on a wide or large one.
+    var visual: TileVisual?
 
     static func loading(_ label: String) -> TileContent { TileContent(number: "", label: label, empty: "", loading: true) }
 }
@@ -376,9 +428,11 @@ struct TileView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.navigate) private var navigate
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tile: Tile
     let data: HomeData?
     let mode: Mode
+    var options = TileOptions()
     var lifted = false
     @State private var answered: Set<String> = []
 
@@ -428,6 +482,7 @@ struct TileView: View {
         case .latestBuild: return .test
         case .backlog: return .backlog
         case .outside: return .sessions(space: "build")
+        case .statistics: return nil
         }
     }
 
@@ -450,12 +505,22 @@ struct TileView: View {
                 .foregroundStyle(c.urgent ? Brand.urgent : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
+                .contentTransition(reduceMotion ? .opacity : .numericText())
+                .animation(.motion(reduceMotion), value: c.number)
         }
     }
 
     private func small(_ c: TileContent) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            icon()
+            HStack(alignment: .top, spacing: 6) {
+                icon()
+                Spacer(minLength: 0)
+                if c.loading {
+                    if c.visual != nil || tile.id.hasVisual { ChartSkeleton(shape: .ring).frame(width: 34, height: 34) }
+                } else if let v = c.visual {
+                    TileMini(visual: v, accent: accent).frame(maxWidth: 80, maxHeight: 36, alignment: .topTrailing)
+                }
+            }
             Spacer(minLength: 4)
             if c.loading {
                 SkeletonBar(width: 56, height: 30).modifier(Shimmer())
@@ -476,6 +541,8 @@ struct TileView: View {
                 HStack(spacing: 5) {
                     if let d = c.numberDot { StatusDot(color: d, size: 6) }
                     Text(verbatim: c.number).font(Typeface.number(22)).foregroundStyle(c.urgent ? Brand.urgent : .primary).lineLimit(1)
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .animation(.motion(reduceMotion), value: c.number)
                 }
             }
         }
@@ -485,45 +552,84 @@ struct TileView: View {
         VStack(alignment: .leading, spacing: 8) {
             titleRow(c)
             if c.loading {
-                skeletonRows(TileMetrics.wideLines)
+                if tile.id.hasVisual {
+                    ChartSkeleton(shape: tile.id.skeleton).frame(maxHeight: .infinity)
+                } else {
+                    skeletonRows(TileMetrics.wideLines)
+                }
+            } else if let v = c.visual {
+                GeometryReader { g in TileBigVisual(visual: v, size: .wide, accent: accent, height: g.size.height) }
+                    .frame(maxHeight: v.wideHeight ?? .infinity)
+                if v.wideRows > 0 {
+                    if c.rows.isEmpty {
+                        quiet(c.empty).lineLimit(1)
+                    } else {
+                        ForEach(c.rows.prefix(v.wideRows)) { r in compactRow(r) }
+                    }
+                }
             } else if c.rows.isEmpty {
                 quiet(c.empty)
             } else {
-                ForEach(c.rows.prefix(TileMetrics.wideLines)) { r in compactRow(r) }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(c.rows.prefix(TileMetrics.wideLines)) { r in
+                        compactRow(r).transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)),
+                                                             removal: .opacity.combined(with: .move(edge: .trailing))))
+                    }
+                }
+                .animation(.motion(reduceMotion), value: c.rows.prefix(TileMetrics.wideLines).map(\.id))
             }
             Spacer(minLength: 0)
-            if !c.loading, let more = TileMetrics.more(total: c.total ?? c.rows.count, shown: min(c.rows.count, TileMetrics.wideLines)) {
+            if !c.loading, let more = TileMetrics.more(total: c.total ?? c.rows.count, shown: min(c.rows.count, c.visual.map(\.wideRows) ?? TileMetrics.wideLines)),
+               c.visual.map({ $0.wideRows > 0 }) ?? true {
                 Text(more).font(.caption.weight(.medium)).foregroundStyle(accent)
             }
         }
     }
 
     private func large(_ c: TileContent, height: CGFloat) -> some View {
-        let room = TileMetrics.largeRows(height: Double(height), textScale: TileText.scale(typeSize))
-        let shown = fit(c.rows, room: room)
+        let visualHeight = c.visual.map { $0.largeHeight ?? .infinity }
+        let flexVisual = visualHeight == .infinity
+        let room = max(1, TileMetrics.largeRows(height: Double(height - (flexVisual ? 0 : (visualHeight ?? 0) + (visualHeight == nil ? 0 : 10))), textScale: TileText.scale(typeSize))
+            - (visualHeight == nil || flexVisual ? 0 : 1))
+        let shown = flexVisual ? [] : fit(c.rows, room: room)
         return VStack(alignment: .leading, spacing: 10) {
             titleRow(c)
             if c.loading {
-                skeletonRows(min(room, 4), tall: true)
-            } else if c.rows.isEmpty {
+                if tile.id.hasVisual { ChartSkeleton(shape: tile.id.skeleton).frame(height: 70) }
+                skeletonRows(min(room, 3), tall: true)
+            } else if let v = c.visual, flexVisual {
+                GeometryReader { g in TileBigVisual(visual: v, size: .large, accent: accent, height: g.size.height) }
+                    .frame(maxHeight: .infinity)
+            } else if c.rows.isEmpty && c.visual == nil {
                 quiet(c.empty).frame(maxHeight: .infinity, alignment: .center)
             } else {
+                if let v = c.visual, let vh = visualHeight {
+                    TileBigVisual(visual: v, size: .large, accent: accent, height: vh).frame(height: vh)
+                    if c.rows.isEmpty { quiet(c.empty) }
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
-                        if i > 0 { Rectangle().fill(Brand.hairline).frame(height: 1).padding(.leading, 17) }
-                        fullRow(r)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if i > 0 { Rectangle().fill(Brand.hairline).frame(height: 1).padding(.leading, 17) }
+                            fullRow(r)
+                        }
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)),
+                                                removal: .opacity.combined(with: .move(edge: .trailing))))
                     }
                 }
+                .animation(.motion(reduceMotion), value: shown.map(\.id))
             }
-            Spacer(minLength: 0)
+            if !flexVisual { Spacer(minLength: 0) }
             if !c.loading {
                 HStack {
-                    if let more = TileMetrics.more(total: c.total ?? c.rows.count, shown: shown.count) {
+                    if !flexVisual, let more = TileMetrics.more(total: c.total ?? c.rows.count, shown: shown.count) {
                         Text(more).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text("See all").font(.caption.weight(.semibold)).foregroundStyle(accent)
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(accent)
+                    if Self.route(tile.id, mode: mode) != nil {
+                        Text("See all").font(.caption.weight(.semibold)).foregroundStyle(accent)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(accent)
+                    }
                 }
             }
         }
@@ -544,7 +650,12 @@ struct TileView: View {
 
     private func actions(_ r: TileRow) -> Bool {
         guard let s = r.session, !answered.contains(s.id) else { return false }
-        return s.state == "blocked" || !(s.question?.options.isEmpty ?? true)
+        return s.state == "blocked" || s.trackerAsk != nil || !inlineOptions(s).isEmpty
+    }
+
+    /// The question's choices, or Yes and No for a yes-or-no question.
+    private func inlineOptions(_ s: SessionInfo) -> [String] {
+        YesNo.options(s.question?.text ?? "", given: s.question?.options ?? [])
     }
 
     private func compactRow(_ r: TileRow) -> some View {
@@ -564,7 +675,17 @@ struct TileView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(r.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
                         Spacer(minLength: 4)
-                        if let t = r.trailing { Text(verbatim: t).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
+                        if let t = r.trailing {
+                            if r.chip {
+                                Text(verbatim: t).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(Brand.spark)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Brand.spark.opacity(0.14), in: Capsule())
+                                    .lineLimit(1)
+                            } else {
+                                Text(verbatim: t).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        if let m = r.mark { Image(systemName: m.symbol).font(.caption).foregroundStyle(m.color) }
                     }
                     if actions(r), let s = r.session {
                         inline(s)
@@ -590,8 +711,22 @@ struct TileView: View {
                 if !app.alwaysAllowMissing {
                     Button("Always Allow") { act(s) { await app.allowAlways(session: s.id) } }.buttonStyle(.bordered)
                 }
+            } else if let t = s.trackerAsk {
+                if let to = t.primary {
+                    Button { act(s) { await moveItem(s, t, to) } } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text(t.title(to)).fixedSize()
+                            Text(t.title(to).components(separatedBy: " (stays").first ?? t.title(to)).fixedSize()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Button { act(s) { await moveItem(s, t, nil) } } label: { Text("Leave It").lineLimit(1) }.buttonStyle(.bordered)
+                Button { act(s) { await moveItem(s, t, nil, dismiss: true) } } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Close without moving")
             } else {
-                ForEach(Array((s.question?.options ?? []).prefix(2).enumerated()), id: \.offset) { _, o in
+                ForEach(Array(inlineOptions(s).prefix(2).enumerated()), id: \.offset) { _, o in
                     Button { act(s) { await answer(s, o) } } label: { Text(o).lineLimit(1) }.buttonStyle(.bordered)
                 }
                 Button { act(s) { try? await app.dismissQuestion(session: s.id) } } label: { Image(systemName: "xmark") }
@@ -608,6 +743,14 @@ struct TileView: View {
     private func act(_ s: SessionInfo, _ work: @escaping () async -> Void) {
         answered.insert(s.id)
         Task { await work() }
+    }
+
+    private func moveItem(_ s: SessionInfo, _ t: TrackerAsk, _ target: TrackerAsk.Target?, dismiss: Bool = false) async {
+        let params = dismiss ? TrackerAsk.dismiss(session: s.id) : TrackerAsk.params(session: s.id, target: target, choice: 0, ask: t)
+        do { _ = try await app.call("session.tracker", params) } catch {
+            answered.remove(s.id)
+            app.notSent(error)
+        }
     }
 
     private func answer(_ s: SessionInfo, _ option: String) async {
@@ -660,12 +803,91 @@ struct TileView: View {
     // MARK: Content
 
     private var content: TileContent {
+        var c = baseContent
+        if !c.loading { c.visual = visual(c) }
+        return c
+    }
+
+    /// What the tile draws over its number and rows.
+    private func visual(_ c: TileContent) -> TileVisual? {
+        let d = data
+        switch tile.id {
+        case .needsYou:
+            let n = needsSummary(d)
+            return n.total > 0 ? .needs(n) : nil
+        case .working:
+            let list = HomeSessions.working(d?.sessions ?? []).filter { $0.space == "build" }
+            return list.isEmpty ? nil : .working(list)
+        case .factories:
+            let fs = factories(d)
+            guard !fs.isEmpty else { return nil }
+            let done = d?.stats.flatMap { $0.knows(.factoryDone) ? $0.last(StatsRange.standard).series(.factoryDone) : nil }
+            return .factories(fs, done: done)
+        case .latestBuild:
+            let b = builds(d)
+            return b.isEmpty ? nil : .builds(b)
+        case .pullRequests:
+            return .prs(PRRing.counts(reviews: d?.reviews?.count ?? 0, mine: d?.myPRs ?? []))
+        case .usage:
+            guard let u = app.usage, !u.windows.isEmpty else { return nil }
+            return .usage(u)
+        case .today:
+            guard let ev = d?.events else { return nil }
+            return .today(MeetingsToday.remaining(ev))
+        case .myWork:
+            return (d?.myWork ?? []).isEmpty ? nil : .states(d?.myWork ?? [])
+        case .backlog:
+            return (d?.backlog ?? []).isEmpty ? nil : .states(d?.backlog ?? [])
+        case .followups:
+            return .spark(DayBuckets.count(dates: (d?.followups ?? []).map(\.date), days: 7))
+        case .reminders:
+            let dates = (d?.reminders?.data.objects("reminders") ?? []).compactMap { $0.string("created") ?? $0.string("date") }
+            return dates.isEmpty ? nil : .spark(DayBuckets.count(dates: dates, days: 7))
+        case .recentPlan:
+            let plan = (d?.sessions ?? []).filter { $0.space != "build" && !$0.archived }
+            return plan.isEmpty ? nil : .spark(DayBuckets.count(plan.map(\.updated), days: 7))
+        case .meetingNotes:
+            let notes = d?.notes ?? []
+            return notes.isEmpty ? nil : .spark(DayBuckets.count(dates: notes.map(\.date), days: 7))
+        case .statistics:
+            return .stats(d?.stats, options)
+        case .goals:
+            let gs = d?.goals ?? []
+            guard !gs.isEmpty else { return nil }
+            let groups = Dictionary(grouping: gs, by: { $0.status.isEmpty ? "other" : $0.status })
+            let keys = groups.keys.sorted { $0 == "active" ? true : $1 == "active" ? false : $0 < $1 }
+            let colors = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $1 == "active" ? accent : $1 == "done" ? Brand.done : ChartColors.series($0 + 2, accent: accent)) })
+            return .ring(Segments.make(keys.map { ($0, groups[$0]!.count) }, gap: 0.02),
+                         legend: keys.map { ($0.prefix(1).uppercased() + $0.dropFirst(), groups[$0]!.count, colors[$0]!) }, color: colors)
+        case .outside:
+            let list = d?.outside ?? []
+            guard !list.isEmpty else { return nil }
+            let active = list.filter(\.activeNow).count
+            let colors = ["active": Brand.running, "idle": Brand.waiting.opacity(0.5)]
+            return .ring(Segments.make([("active", active), ("idle", list.count - active)], gap: 0.02),
+                         legend: [("Active now", active, Brand.running), ("Quiet", list.count - active, Brand.waiting.opacity(0.5))], color: colors)
+        case .facts, .ask, .connection:
+            return nil
+        }
+    }
+
+    private func factories(_ d: HomeData?) -> [Factory] {
+        let fs = d?.factories ?? []
+        guard let id = options.factory else { return fs }
+        let one = fs.filter { $0.id == id }
+        return one.isEmpty ? fs : one
+    }
+
+    private func builds(_ d: HomeData?) -> [Delivery] { BuildStrip.filter(d?.builds ?? [], target: options.buildTarget) }
+
+    private var baseContent: TileContent {
         let d = data
         switch tile.id {
         case .needsYou: return needsYou(d)
         case .ask: return TileContent(number: "Ask", label: "Type or talk", empty: "")
         case .usage: return usage
         case .connection: return connection
+        case .statistics: return statistics(d)
         case .recentPlan:
             guard let all = d?.sessions else { return .loading("recent") }
             let list = HomeSessions.recent(all.filter { $0.space != "build" }, count: 12)
@@ -674,20 +896,21 @@ struct TileView: View {
         case .facts:
             guard let p = d?.pending else { return .loading("to approve") }
             let list = p.supported ? p.entries : []
-            return TileContent(number: "\(list.count)", label: "to approve",
+            return TileContent(number: "\(list.count)", label: list.first.map { "newest: " + $0.title } ?? "to approve",
                                rows: list.map { TileRow(id: $0.id, title: $0.title, detail: $0.reason, route: .factsToApprove) },
                                empty: "Nothing to approve.")
         case .today:
             guard let ev = d?.events else { return .loading("left today") }
             let events = MeetingsToday.remaining(ev)
-            return TileContent(number: "\(events.count)", label: "left today",
+            return TileContent(number: "\(events.count)", label: events.first.map { "next: " + $0.title } ?? "left today",
                                rows: events.map { TileRow(id: $0.id, title: $0.title, detail: $0.whenText(), trailing: CalendarEvent.clock($0.start),
                                                           dot: $0.status == "live" ? Brand.running : nil, route: .meetings) },
                                empty: "Nothing more in the calendar today.")
         case .followups:
             guard let list = d?.followups else { return .loading("follow-ups") }
             return TileContent(number: "\(list.count)", label: list.count == 1 ? "follow-up" : "follow-ups",
-                               rows: list.map { TileRow(id: $0.id, title: $0.title, route: .entry(id: $0.id)) }, empty: "No follow-ups waiting.")
+                               rows: list.map { TileRow(id: $0.id, title: $0.title, trailing: $0.date.isEmpty ? nil : String($0.date.prefix(10)), route: .entry(id: $0.id)) },
+                               empty: "No follow-ups waiting.")
         case .reminders:
             guard let r = d?.reminders else { return .loading("reminders") }
             let items = r.data.objects("reminders").enumerated().compactMap { i, o -> TileRow? in
@@ -714,7 +937,8 @@ struct TileView: View {
             return TileContent(number: "\(list.count)", label: "working", rows: list.map { sessionRow($0, dot: Brand.running) },
                                empty: SessionFilter.working.empty)
         case .factories:
-            guard let fs = d?.factories else { return .loading("factories") }
+            guard d?.factories != nil else { return .loading("factories") }
+            let fs = factories(d)
             let running = fs.filter(\.isRunning).count
             return TileContent(number: "\(running)", label: running == 1 ? "factory running" : "factories running",
                                rows: fs.map { f in
@@ -722,7 +946,7 @@ struct TileView: View {
                                            dot: FactoryLine.needsYou(f) ? Brand.needsYou : f.isRunning ? Brand.running : nil,
                                            route: .factoryBoard(id: f.id, name: f.name))
                                },
-                               empty: "No factories in this project yet.")
+                               empty: options.factory == nil ? "No factories in this project yet." : "That factory isn't here.")
         case .pullRequests:
             guard d?.reviews != nil || d?.myPRs != nil else { return .loading("reviews wait") }
             let reviews = d?.reviews ?? []
@@ -731,8 +955,8 @@ struct TileView: View {
                 TileRow(id: "r\(i)", title: r.string("title") ?? "Pull request", detail: "Review waits", dot: Brand.needsYou.opacity(0.9),
                         route: r.int("id").map { .pullRequest(id: $0, title: r.string("title") ?? "Pull request") } ?? .pullRequests)
             } + mine.map { p in
-                TileRow(id: "p\(p.id)", title: p.title, detail: p.draft ? "Draft" : p.openThreads > 0 ? "\(p.openThreads) open comments" : "Yours, open",
-                        trailing: "#\(p.id)", dot: Brand.running, route: .pullRequest(id: p.id, title: p.title))
+                TileRow(id: "p\(p.id)", title: p.title, detail: [PRKind.of(p).title, p.draft ? "Draft" : nil, p.openThreads > 0 ? "\(p.openThreads) open comments" : nil].compactMap { $0 }.joined(separator: " · "),
+                        trailing: "#\(p.id)", dot: ChartColors.pr(PRKind.of(p)), route: .pullRequest(id: p.id, title: p.title), mark: checkMark(p))
             }
             return TileContent(number: "\(reviews.count)", label: reviews.count == 1 ? "review waits" : "reviews wait", rows: rows,
                                empty: "No reviews wait, and none of yours are open.")
@@ -742,18 +966,19 @@ struct TileView: View {
                                rows: list.map { TileRow(id: "\($0.id)", title: $0.title, detail: $0.state, trailing: "#\($0.id)", route: .workItem(id: $0.id)) },
                                empty: "Nothing is assigned to you.")
         case .latestBuild:
-            guard let builds = d?.builds else { return .loading("latest build") }
-            guard let latest = builds.first else { return TileContent(number: "–", label: "no builds yet", empty: "No builds yet.") }
+            guard d?.builds != nil else { return .loading("latest build") }
+            let list = builds(d)
+            guard let latest = list.first else { return TileContent(number: "–", label: "no builds yet", empty: "No builds yet.") }
             let st = BuildProgress.earlierStatus(latest)
-            let color: Color? = st.failed ? Brand.needsYou : st.running ? Brand.running : st.done ? Brand.done : nil
+            let color: Color? = st.failed ? Brand.needsYou : st.running ? Brand.build : st.done ? Brand.done : nil
             return TileContent(number: latest.number.map { "#\($0)" } ?? "–", label: st.words.lowercased(),
-                               rows: builds.map { b in
+                               rows: list.dropFirst().map { b in
                                    let s = BuildProgress.earlierStatus(b)
                                    return TileRow(id: b.id, title: b.title, detail: [s.words, b.label()].compactMap { $0 }.joined(separator: " · "),
                                                   trailing: b.number.map { "#\($0)" },
-                                                  dot: s.failed ? Brand.needsYou : s.running ? Brand.running : s.done ? Brand.done : nil, route: .test)
+                                                  dot: ChartColors.build(BuildStrip.chip(b)), route: .test)
                                },
-                               empty: "No builds yet.", numberDot: color)
+                               empty: "No earlier builds.", numberDot: color)
         case .backlog:
             guard let list = d?.backlog else { return .loading("open items") }
             return TileContent(number: "\(list.count)", label: list.count == 1 ? "open item" : "open items",
@@ -762,9 +987,29 @@ struct TileView: View {
         case .outside:
             guard let list = d?.outside else { return .loading("outside") }
             return TileContent(number: "\(list.count)", label: list.count == 1 ? "outside session" : "outside sessions",
-                               rows: list.map { TileRow(id: $0.id, title: $0.title, detail: $0.originTitle, route: .outsideSession(id: $0.id, title: $0.title)) },
+                               rows: list.map { TileRow(id: $0.id, title: $0.title, detail: $0.originTitle, dot: $0.activeNow ? Brand.running : nil,
+                                                       route: .outsideSession(id: $0.id, title: $0.title)) },
                                empty: "No sessions from the terminal or Claude desktop.")
         }
+    }
+
+    private func checkMark(_ p: PullRequest) -> (symbol: String, color: Color)? {
+        switch PRChecks.of(p) {
+        case .passing: return ("checkmark.circle.fill", Brand.done)
+        case .failing: return ("xmark.circle.fill", Brand.needsYou)
+        case .running: return ("clock.fill", Brand.waiting)
+        case .none: return nil
+        }
+    }
+
+    private func statistics(_ d: HomeData?) -> TileContent {
+        guard let d else { return .loading("statistics") }
+        guard let s = d.stats?.last(options.range) else {
+            return TileContent(number: "–", label: "Couldn't count", empty: "")
+        }
+        let m = options.metric
+        guard s.knows(m) else { return TileContent(number: "–", label: m.label, empty: "") }
+        return TileContent(number: "\(s.total(m))", label: "\(m.label) · \(options.range) days", empty: "")
     }
 
     private func sessionRow(_ s: SessionInfo, dot: Color?) -> TileRow {
@@ -773,18 +1018,26 @@ struct TileView: View {
                 dot: s.needsYou ? Brand.needsYou : dot, route: .sessionChat(id: s.id, title: s.title))
     }
 
+    private func waiting(_ d: HomeData?) -> [SessionInfo] {
+        HomeSessions.waiting(d?.sessions ?? []).filter { ($0.space == "build") == (mode == .build) && !answered.contains($0.id) }
+    }
+
+    private func asking(_ d: HomeData?) -> [Factory] { mode == .build ? (d?.factories ?? []).filter(FactoryLine.needsYou) : [] }
+
+    private func needsSummary(_ d: HomeData?) -> NeedsYouSummary { NeedsYouSummary.make(sessions: waiting(d), factories: asking(d)) }
+
     private func needsYou(_ d: HomeData?) -> TileContent {
         guard d?.sessions != nil || d?.factories != nil else { return .loading("wait for you") }
-        let waiting = HomeSessions.waiting(d?.sessions ?? []).filter { ($0.space == "build") == (mode == .build) && !answered.contains($0.id) }
-        let asking = mode == .build ? (d?.factories ?? []).filter(FactoryLine.needsYou) : []
-        let rows = waiting.map { s in
+        let rows = waiting(d).map { s in
             TileRow(id: s.id, title: s.title, detail: s.question?.text ?? s.waitsFor ?? RecentSessions.status(s),
-                    dot: Brand.needsYou, route: .sessionChat(id: s.id, title: s.title), session: s)
-        } + asking.map { f in
+                    trailing: s.updated > 0 ? WaitAge.text(since: s.updated) : nil,
+                    dot: Brand.needsYou, route: .sessionChat(id: s.id, title: s.title), session: s, chip: true)
+        } + asking(d).map { f in
             TileRow(id: "f" + f.id, title: f.name, detail: FactoryLine.text(f), dot: Brand.needsYou, route: .factoryBoard(id: f.id, name: f.name))
         }
         let n = rows.count
-        return TileContent(number: n == 0 ? "✓" : "\(n)", label: n == 0 ? "nothing waits" : "wait for you", rows: rows,
+        let oldest = needsSummary(d).oldestText()
+        return TileContent(number: n == 0 ? "✓" : "\(n)", label: n == 0 ? "nothing waits" : oldest ?? "wait for you", rows: rows,
                            empty: "Nothing waits for you ✓", urgent: n > 0)
     }
 

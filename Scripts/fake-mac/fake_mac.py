@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import os
+import random
 import ssl
 import struct
 import subprocess
@@ -104,7 +105,7 @@ async def handle_request(c, msg):
     if not c.authed:
         return await c.send({"id": rid, "error": {"code": "unauthorized", "message": "Say hello first."}})
     if LATENCY and method != "hello":
-        await asyncio.sleep(LATENCY)
+        await asyncio.sleep(LATENCY * (0.5 + random.random()))
     try:
         result, events = fixtures.answer(method, params)
     except fixtures.Failure as f:
@@ -126,6 +127,9 @@ async def handle_request(c, msg):
 
 
 async def serve(reader, writer):
+    if time.time() < getattr(fixtures, "down_until", 0):
+        writer.close()
+        return
     try:
         request = b""
         while b"\r\n\r\n" not in request:

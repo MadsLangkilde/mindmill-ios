@@ -563,7 +563,7 @@ struct IncognitoLine: View {
     }
 }
 
-/// A chip in the colours it is given (a usage limit in amber, where the code is).
+/// A chip in the colours it is given (a usage limit in slate, where the code is).
 struct TintChip: View {
     let text: String
     let foreground: Color

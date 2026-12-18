@@ -238,7 +238,7 @@ struct Loading<T, Content: View>: View {
             failure = nil
         } catch {
             if error.isCancellation { return }
-            let offline = (error as? RemoteError).map { $0.code == ErrorCode.offline || $0.code == ErrorCode.timeout } ?? false
+            let offline = (error as? RemoteError)?.isOffline ?? false
             failure = offline && !app.connection.state.isConnected ? nil : error.userMessage
         }
     }
@@ -275,20 +275,31 @@ extension View {
 
 private struct ReloadOnEvents: ViewModifier {
     @Environment(AppModel.self) private var app
+    @Environment(\.treeShown) private var shown
     let names: Set<String>
     @Binding var tick: Int
     let every: TimeInterval
     @State private var batch: Coalesce?
+    @State private var missed = false
+    @State private var visible = true
 
     func body(content: Content) -> some View {
-        content.task {
-            let b = batch ?? Coalesce(every: every)
-            batch = b
-            defer { b.cancel() }
-            for await (name, _) in app.events.stream() where names.contains(name) {
-                b.ask { tick += 1 }
+        content
+            .onAppear { visible = shown }
+            .task {
+                let b = batch ?? Coalesce(every: every, settle: Coalesce.burst)
+                batch = b
+                defer { b.cancel() }
+                for await (name, _) in app.events.stream() where names.contains(name) {
+                    if visible { b.ask { tick += 1 } } else { missed = true }
+                }
             }
-        }
+            .onChange(of: shown) { _, now in
+                visible = now
+                guard now, missed else { return }
+                missed = false
+                tick += 1
+            }
     }
 }
 

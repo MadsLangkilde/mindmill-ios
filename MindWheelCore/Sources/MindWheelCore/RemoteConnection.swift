@@ -15,6 +15,8 @@ public struct PairingFailed: Error, LocalizedError {
 @Observable
 public final class RemoteConnection {
     public let rpc = RpcChannel()
+    /// Writes made while the phone reconnects wait here and go out once it is back.
+    public let writes = WriteQueue()
 
     /// Every paired Mac and which one is active, as stored.
     public private(set) var pairings: Pairings
@@ -53,6 +55,8 @@ public final class RemoteConnection {
     @ObservationIgnored private var declined = false
     /// The next try shows itself (the user asked to connect) even while MindWheel is known to be closed.
     @ObservationIgnored private var loud = false
+    /// The link was dropped on purpose because it stopped answering: the next try goes at once, with no backoff.
+    @ObservationIgnored private var quick = false
 
     public init(store: PairingStore, opener: SocketOpener = URLSessionSocketOpener(), launcher: MacLauncher = MacLauncher(),
                 hostTimeout: TimeInterval = 4, now: @escaping () -> Date = Date.init) {
@@ -72,6 +76,11 @@ public final class RemoteConnection {
 
     private func setState(_ s: ConnectionState) {
         state = s
+        switch s {
+        case .connected: if rpc.isOpen { writes.release() }
+        case .unauthorized, .notPaired: writes.release(false)
+        default: break
+        }
     }
 
     private func save(_ p: Pairings) {
@@ -227,14 +236,10 @@ public final class RemoteConnection {
         }
     }
 
-    /// A request got no answer in time: ask whether MindWheel still answers, and reconnect when it doesn't.
+    /// A request got no answer in time. The Mac may only be busy, so that alone never drops the connection: the
+    /// socket is pinged, and only missed pongs reconnect.
     public func checkResponsive() {
-        guard state.isConnected, !checkingAlive else { return }
-        checkingAlive = true
-        Task { @MainActor [weak self] in
-            await self?.checkAlive()
-            self?.checkingAlive = false
-        }
+        Task { @MainActor [weak self] in await self?.check(.slowAnswer) }
     }
 
     /// Try again now instead of waiting out the backoff. Does nothing while connected.
@@ -246,28 +251,51 @@ public final class RemoteConnection {
         }
     }
 
-    /// The app came to the foreground: start the backoff over and try now.
+    /// The app came to the foreground: start the backoff over and try now. A socket left over from the background is
+    /// pinged; if it doesn't answer at once the phone reconnects quietly, and the screens keep showing what they had.
     public func onForeground() {
         machine?.reset()
         retryNow()
-        if state.isConnected { Task { await checkAlive() } }
+        if state.isConnected { Task { await check(.foreground) } }
     }
 
     public func onNetworkChanged(available: Bool) {
         networkAvailable = available
         guard available else { return }
         machine?.reset()
-        if state.isConnected { Task { await checkAlive() } } else { retryNow() }
+        if state.isConnected { Task { await check(.networkChanged) } } else { retryNow() }
     }
 
-    /// After a network change the socket may be dead without knowing it: ask, and drop it if the Mac doesn't answer.
-    private func checkAlive() async {
-        guard let l = link else { return }
-        do {
-            _ = try await rpc.call("state", timeout: 5)
-        } catch let e as RemoteError {
-            if link === l, e.code != ErrorCode.unknownMethod { closeLink() }
-        } catch {}
+    /// Pings the socket; when the pongs don't come, drops it and connects again at once.
+    public func check(_ why: LinkCheck) async {
+        guard state.isConnected, !checkingAlive, let l = link, let socket = l.socket else { return }
+        checkingAlive = true
+        defer { checkingAlive = false }
+        for _ in 0..<why.pings {
+            if await socket.ping(timeout: why.pongWait) { return }
+            if link !== l { return }
+        }
+        guard link === l else { return }
+        reconnectNow()
+    }
+
+    /// Drops a link that stopped answering and tries again at once, with no backoff and no launcher check.
+    public func reconnectNow() {
+        guard link != nil else { retryNow(); return }
+        machine?.reset()
+        quick = true
+        closeLink()
+    }
+
+    /// Waits for the connection for a write: in the order writes were made, for up to `WriteQueue.patience`.
+    public func awaitConnectedForWrite() async -> Bool {
+        if state.isConnected, rpc.isOpen { return true }
+        switch state {
+        case .notPaired, .unauthorized: return false
+        default: break
+        }
+        retryNow()
+        return await writes.wait()
     }
 
     /// Waits up to `timeout` for a connection; false when there is none by then.
@@ -427,6 +455,11 @@ public final class RemoteConnection {
             }
             closeLink()
             if Task.isCancelled { return }
+            if quick {
+                quick = false
+                m.reset()
+                continue
+            }
             let current = pairings.find(initial.fingerprint) ?? pairing
             var greets = false
             if problem.kind != .refused, let port = current.launcherPort, networkAvailable, !problem.needsUser {

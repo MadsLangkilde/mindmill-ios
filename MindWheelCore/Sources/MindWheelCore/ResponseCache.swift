@@ -67,7 +67,7 @@ public enum CachePolicy {
     /// Calls that neither read anything worth keeping nor change anything: they leave the cache alone.
     public static let neutral: Set<String> = [
         "state", "hello", "ping", "preview.get", "test.log", "folders.list", "skill.get", "push.register", "voice.config", "voice.start",
-        "voice.say", "voice.end", "voice.interrupt", "voice.test", "skill.draft", "network.suggest",
+        "voice.say", "voice.end", "voice.interrupt", "voice.test", "skill.draft", "network.suggest", "app.update.check",
     ]
 
     public static func cached(_ k: CacheKey) -> Bool {

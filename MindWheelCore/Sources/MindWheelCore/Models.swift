@@ -80,6 +80,9 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var questionLeftBehind: Bool = false
     /// Why it needs the user, in a line, when the Mac says.
     public var waitsFor: String?
+    /// Its last reply ends with a question but no options and nothing else waits: the question in a line. Shown
+    /// quietly as "Waiting for your reply", not as Needs you (Mac 2026-12-18 and later).
+    public var waitsForReply: String?
     /// The software factory that started it, and the work item.
     public var factoryId: String?
     public var factoryName: String?
@@ -124,6 +127,8 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
     public var carry: String?
     /// While it needs the user: the reply it waits on and its choices (`question`, Mac 2026-12-17 and later).
     public var question: SessionQuestion?
+    /// It asks whether to move its work item on the board (`trackerAsk`, Mac 2026-12-17 and later). Counts as Needs you.
+    public var trackerAsk: TrackerAsk?
 
     public init(id: String, title: String = "Session", space: String = "plan", role: String = "", state: String = "", busy: Bool = false,
                 updated: Double = 0, count: Int = 0, scope: String? = nil, kind: String? = nil, kindTitle: String? = nil, archived: Bool = false,
@@ -147,7 +152,7 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         self.linkId = linkId
     }
 
-    public var needsYou: Bool { !archived && (needsYouFlag ?? (state == "waiting" || state == "blocked")) }
+    public var needsYou: Bool { !archived && (needsYouFlag ?? (state == "waiting" || state == "blocked")) || (!archived && trackerAsk != nil) }
     public var isLink: Bool { linkScreen != nil || id.hasPrefix("link:") }
     public var updatedDate: Date? { updated > 0 ? Date(timeIntervalSince1970: updated) : nil }
 
@@ -180,12 +185,13 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
                     linkScreen: o.obj("link")?.string("screen"), linkId: o.obj("link")?.text("id"))
         s.questionLeftBehind = o.bool("questionLeftBehind") == true
         s.waitsFor = o.string("waitsFor").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        s.waitsForReply = o.string("waitsForReply").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         s.factoryId = o.obj("factory").text("id")
         s.factoryName = o.obj("factory").string("name")
         s.factoryItem = o.obj("factory").int("workItem")
         s.limitStopped = o.bool("limitStopped") == true
         s.resumesAt = o.double("resumesAt")
-        s.landing = o.obj("landing").map(Landing.parse).flatMap { $0.title.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        s.landing = Landing.known(o.obj("landing"))
         s.prOutcome = PROutcome.parse(o.obj("prOutcome"))
         s.ask = o.bool("ask") == true
         s.keeping = o.string("keeping") ?? (o.bool("incognito") == true ? "incognito" : nil)
@@ -204,6 +210,7 @@ public struct SessionInfo: Equatable, Sendable, Identifiable, Hashable {
         s.foreignFolder = o.string("foreignFolder").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         s.carry = o.string("carry")
         s.question = SessionQuestion.parse(o.obj("question"))
+        s.trackerAsk = TrackerAsk.parse(o.obj("trackerAsk"))
         return s
     }
 }
@@ -499,9 +506,11 @@ public struct SessionQuestion: Equatable, Sendable, Hashable {
         self.options = options
     }
 
+    /// `ask` (the question in a line, when the reply asked to pick from a plain list) is shown in place of the reply.
     public static func parse(_ o: JSONObject?) -> SessionQuestion? {
         guard let o else { return nil }
-        let text = (o.string("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let ask = (o.string("ask") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = ask.isEmpty ? (o.string("text") ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ask
         let options = o.strings("options").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if text.isEmpty && options.isEmpty { return nil }
         return SessionQuestion(text: text, options: options)

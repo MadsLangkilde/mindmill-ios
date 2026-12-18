@@ -59,7 +59,7 @@ private struct FactGraphCanvas: View {
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
 
-    static let palette: [Color] = [.blue, .orange, .green, .pink, .purple, .teal, .brown, .indigo, .mint, .red]
+    static let palette: [Color] = [.blue, .cyan, .green, .pink, .purple, .teal, .brown, .indigo, .mint, .red]
 
     static func colour(_ tag: String?) -> Color {
         guard let tag else { return .secondary }

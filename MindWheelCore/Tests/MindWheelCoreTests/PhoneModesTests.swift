@@ -129,10 +129,10 @@ final class TileGridTests: XCTestCase {
     func testTheDefaultHomesPack() {
         let plan = TileGrid.pack(DashboardLayout.standard(.plan).tiles, columns: 2)
         XCTAssertEqual(plan.map { "\($0.tile.id.rawValue)@\($0.row),\($0.col)" },
-                       ["needsYou@0,0", "today@2,0", "facts@3,0", "followups@3,1", "recentPlan@4,0"])
+                       ["needsYou@0,0", "today@2,0", "facts@3,0", "followups@3,1", "recentPlan@4,0", "statistics@5,0"])
         let wide = TileGrid.pack(DashboardLayout.standard(.build).tiles, columns: 4)
         XCTAssertEqual(wide.map { "\($0.tile.id.rawValue)@\($0.row),\($0.col)" },
-                       ["needsYou@0,0", "working@0,2", "factories@1,2", "pullRequests@2,0", "latestBuild@2,1"])
+                       ["needsYou@0,0", "working@0,2", "factories@1,2", "pullRequests@2,0", "latestBuild@2,1", "statistics@2,2"])
     }
 
     func testEveryTileComesInAllThreeSizes() {
@@ -198,8 +198,8 @@ final class TileGridTests: XCTestCase {
 
 final class DashboardLayoutTests: XCTestCase {
     func testDefaults() {
-        XCTAssertEqual(DashboardLayout.standard(.plan).tiles.map(\.id), [.needsYou, .today, .facts, .followups, .recentPlan])
-        XCTAssertEqual(DashboardLayout.standard(.build).tiles.map(\.id), [.needsYou, .working, .factories, .pullRequests, .latestBuild])
+        XCTAssertEqual(DashboardLayout.standard(.plan).tiles.map(\.id), [.needsYou, .today, .facts, .followups, .recentPlan, .statistics])
+        XCTAssertEqual(DashboardLayout.standard(.build).tiles.map(\.id), [.needsYou, .working, .factories, .pullRequests, .latestBuild, .statistics])
         XCTAssertEqual(DashboardLayout.standard(.plan).tiles.first?.size, .large)
     }
 

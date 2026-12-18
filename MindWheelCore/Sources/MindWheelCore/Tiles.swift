@@ -21,6 +21,7 @@ public enum TileId: String, CaseIterable, Sendable, Hashable, Identifiable {
     case needsYou, ask, usage, connection
     case recentPlan, facts, today, followups, reminders, goals, meetingNotes
     case working, factories, pullRequests, myWork, latestBuild, backlog, outside
+    case statistics
 
     public var id: String { rawValue }
 
@@ -44,6 +45,7 @@ public enum TileId: String, CaseIterable, Sendable, Hashable, Identifiable {
         case .latestBuild: return "Latest build"
         case .backlog: return "Backlog"
         case .outside: return "Outside sessions"
+        case .statistics: return "Statistics"
         }
     }
 
@@ -67,6 +69,7 @@ public enum TileId: String, CaseIterable, Sendable, Hashable, Identifiable {
         case .latestBuild: return "The newest test build and its state"
         case .backlog: return "Open work items in the project"
         case .outside: return "Sessions from the terminal and Claude desktop"
+        case .statistics: return "A chart of your days: sessions, builds, merged pull requests…"
         }
     }
 
@@ -90,6 +93,7 @@ public enum TileId: String, CaseIterable, Sendable, Hashable, Identifiable {
         case .latestBuild: return "testtube.2"
         case .backlog: return "list.bullet.rectangle"
         case .outside: return "terminal"
+        case .statistics: return "chart.bar.xaxis"
         }
     }
 
@@ -108,7 +112,7 @@ public enum TileId: String, CaseIterable, Sendable, Hashable, Identifiable {
     /// The modes whose Home offers it.
     public var modes: Set<Mode> {
         switch self {
-        case .needsYou, .ask, .usage, .connection: return [.plan, .build]
+        case .needsYou, .ask, .usage, .connection, .statistics: return [.plan, .build]
         case .recentPlan, .facts, .today, .followups, .reminders, .goals, .meetingNotes: return [.plan]
         case .working, .factories, .pullRequests, .myWork, .latestBuild, .backlog, .outside: return [.build]
         }
@@ -272,10 +276,10 @@ public struct DashboardLayout: Equatable, Sendable {
         switch mode {
         case .plan:
             return DashboardLayout([Tile(.needsYou, .large), Tile(.today, .wide), Tile(.facts, .small), Tile(.followups, .small),
-                                    Tile(.recentPlan, .wide)], mode: .plan)
+                                    Tile(.recentPlan, .wide), Tile(.statistics, .wide)], mode: .plan)
         case .build:
             return DashboardLayout([Tile(.needsYou, .large), Tile(.working, .wide), Tile(.factories, .wide), Tile(.pullRequests, .small),
-                                    Tile(.latestBuild, .small)], mode: .build)
+                                    Tile(.latestBuild, .small), Tile(.statistics, .wide)], mode: .build)
         }
     }
 
@@ -432,7 +436,7 @@ public struct StripLayout: Equatable, Sendable {
 /// the mode's last saved one, then to the defaults.
 public final class PhoneLayouts {
     public enum Kind: String, Sendable {
-        case tabs, home, factoriesStrip, workStrip
+        case tabs, home, factoriesStrip, workStrip, tileOptions
     }
 
     private let store: PlainStore
@@ -460,6 +464,8 @@ public final class PhoneLayouts {
     public func home(_ mode: Mode, instance: String?) -> DashboardLayout {
         DashboardLayout.parse(load(.home, mode: mode, instance: instance), mode: mode) ?? .standard(mode)
     }
+
+    public func options(_ mode: Mode, instance: String?) -> TileOptions { TileOptions.parse(load(.tileOptions, mode: mode, instance: instance)) }
 
     public func strip(_ kind: Kind, mode: Mode, instance: String?) -> StripLayout { StripLayout.parse(load(kind, mode: mode, instance: instance)) }
 

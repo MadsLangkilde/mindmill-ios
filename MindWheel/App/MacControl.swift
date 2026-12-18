@@ -47,7 +47,7 @@ extension AppModel {
         let answer: InstanceSwitchAnswer
         do {
             answer = try await ask()
-        } catch let e as RemoteError where wasOpen && assumeOnDrop && e.code == ErrorCode.offline {
+        } catch let e as RemoteError where wasOpen && assumeOnDrop && (e.code == ErrorCode.offline || e.code == ErrorCode.interrupted) {
             answer = InstanceSwitchAnswer(id: id, switching: true)
         }
         if answer.switching { connection.instanceSwitching(id: answer.id ?? id, name: name) }

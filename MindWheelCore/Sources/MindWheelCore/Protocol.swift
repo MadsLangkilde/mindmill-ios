@@ -40,6 +40,8 @@ public enum ErrorCode {
     public static let failed = "failed"
     public static let timeout = "timeout"
     public static let offline = "offline"
+    /// The connection closed after the request went out: the Mac may have taken it. Never sent again by itself.
+    public static let interrupted = "interrupted"
     /// A feature the Mac (or other host) can't provide, such as TestFlight delivery on Windows.
     public static let unavailable = "unavailable"
 }
@@ -57,7 +59,9 @@ public struct RemoteError: Error, Equatable, LocalizedError {
 
     public var isUnknownMethod: Bool { code == ErrorCode.unknownMethod }
     public var isUnauthorized: Bool { code == ErrorCode.unauthorized }
-    public var isOffline: Bool { code == ErrorCode.offline || code == ErrorCode.timeout }
+    public var isOffline: Bool { code == ErrorCode.offline || code == ErrorCode.timeout || code == ErrorCode.interrupted }
+    /// It went out and may have arrived: look before sending it again.
+    public var mayHaveArrived: Bool { code == ErrorCode.interrupted || code == ErrorCode.timeout }
 
     public var errorDescription: String? { userMessage }
 
@@ -66,6 +70,7 @@ public struct RemoteError: Error, Equatable, LocalizedError {
         switch code {
         case ErrorCode.unknownMethod: return "The Mac's MindWheel doesn't know this yet. Update MindWheel on the Mac."
         case ErrorCode.offline: return message.isEmpty ? offlineMessage : message
+        case ErrorCode.interrupted: return message.isEmpty ? "The connection to the Mac closed before it answered." : message
         case ErrorCode.timeout: return "The Mac didn't answer in time. Try again."
         case ErrorCode.unavailable: return message.isEmpty ? "The computer MindWheel runs on can't do this." : message
         default: return message.isEmpty ? "The Mac said no (\(code))." : message

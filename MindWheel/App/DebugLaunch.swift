@@ -3,18 +3,29 @@ import Foundation
 import MindWheelCore
 
 /// For trying screens in the simulator against Scripts/fake-mac: `MINDWHEEL_PAIR` pairs with an invite on launch,
-/// `MINDWHEEL_MODE` picks Plan or Build, `MINDWHEEL_SCREEN` opens a screen. Debug builds only.
+/// `MINDWHEEL_MODE` picks Plan or Build, `MINDWHEEL_SCREEN` opens a screen, `MINDWHEEL_BOARD` lays factory boards out
+/// as lanes or a list, `MINDWHEEL_UPDATE_TO` starts updating the Mac to that version, `MINDWHEEL_HOME_LAYOUT` and
+/// `MINDWHEEL_TILE_OPTIONS` set the mode's Home and its tiles' options. Debug builds only.
 extension AppModel {
     func debugLaunch() {
         let env = ProcessInfo.processInfo.environment
         if let m = env["MINDWHEEL_MODE"] { setMode(Mode.of(m)) }
         if env["MINDWHEEL_EDIT_HOME"] == "1" { homeEditing = true }
         if let l = env["MINDWHEEL_HOME_LAYOUT"], let layout = DashboardLayout.parse(l, mode: mode) { setHome(layout) }
+        if let o = env["MINDWHEEL_TILE_OPTIONS"] { setHomeOptions(mode, TileOptions.parse(o)) }
         if let raw = env["MINDWHEEL_PAIR"] {
             let invites = raw.split(separator: " ").compactMap { PairingInvite.parse(String($0)) }.filter { connection.pairings.find($0.fingerprint) == nil }
             Task {
                 for invite in invites { try? await connection.pair(invite, code: invite.code, deviceName: "Simulator") }
                 if env["MINDWHEEL_PICKER"] == "1" { showingMacPicker = true }
+            }
+        }
+        if let b = env["MINDWHEEL_BOARD"] { updateSettings { $0.boardLayout = b } }
+        if let v = env["MINDWHEEL_UPDATE_TO"] {
+            Task {
+                _ = await connection.awaitConnected(timeout: 10)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                updates.install(v)
             }
         }
         if env["MINDWHEEL_PERF"] == "1" { perfRun() }
@@ -84,6 +95,7 @@ enum DebugRoutes {
         case "network": return .network
         case "factorysharing": return .factorySharing(id: arg ?? "f1", name: "Factory")
         case "voicesettings": return .voiceSettings
+        case "update": return .updateMindWheel
         case "newtask": return .newTask(factory: arg)
         case "chat": return .sessionChat(id: arg ?? "s1", title: "Session")
         case "outside": return .outsideSession(id: arg ?? "x1", title: "Session")

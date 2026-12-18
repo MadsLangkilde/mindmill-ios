@@ -63,6 +63,11 @@ final class FakeMac: SocketOpener {
     var unauthorized = false
     var opened: [String] = []
     var requests: [(method: String, params: JSONObject)] = []
+    /// Methods it takes but never answers, as a Mac whose main thread is busy.
+    var silent: Set<String> = []
+    /// Whether its socket answers pings: false is a link that died without saying so.
+    var pongs = true
+    var pings = 0
     private(set) var current: FakeSocket?
 
     func open(host: String, port: Int, pin: String, timeout: TimeInterval, events: SocketEvents) async throws -> SocketLink {
@@ -78,11 +83,13 @@ final class FakeMac: SocketOpener {
     func answer(_ text: String) {
         guard case let .request(id, method, params)? = RemoteMessage.decode(text) else { return }
         requests.append((method, params))
+        if silent.contains(method) { return }
         let reply: RemoteMessage
         switch method {
         case "hello" where unauthorized: reply = .failure(id: id, code: "unauthorized", message: "Pair again.")
         case "hello", "state": reply = .response(id: id, result: .object(jsonOf(("name", "Studio"), ("scope", "acme"))))
         case "pair": reply = .response(id: id, result: .object(jsonOf(("token", "tok-1"))))
+        case "session.send": reply = .response(id: id, result: .object(jsonOf(("sent", true))))
         default: reply = .failure(id: id, code: "unknown_method", message: "")
         }
         let s = current
@@ -116,6 +123,11 @@ final class FakeSocket: SocketLink {
     func send(_ data: Data) -> Bool { !closed }
 
     func close() { closed = true }
+
+    func ping(timeout: TimeInterval) async -> Bool {
+        mac.pings += 1
+        return !closed && mac.pongs
+    }
 
     func closedByMac() {
         closed = true
@@ -310,5 +322,179 @@ final class PairingsTests: XCTestCase {
         XCTAssertEqual(Scopes.resolve(chosen: "gone", macCurrent: "home", scopes: scopes), "home")
         XCTAssertEqual(Scopes.resolve(chosen: "x", macCurrent: nil, scopes: nil), "x")
         XCTAssertEqual(Scopes.label(scopes[0]), "Acme Go · Android")
+    }
+}
+
+/// What drops the connection and what doesn't: only a closed socket or missed pongs do; a slow answer never does.
+@MainActor
+final class ConnectionStateMachineTests: XCTestCase {
+    let fp = String(repeating: "ab", count: 32)
+
+    func connected(_ mac: FakeMac) async -> RemoteConnection {
+        mac.reachable = ["192.168.1.5"]
+        let store = PairingStore(secrets: MemorySecretStore(), plain: MemoryPlainStore())
+        store.savePairings(Pairings().paired(StoredPairing(macName: "Studio", hosts: ["192.168.1.5"], port: 7878, fingerprint: fp, token: "tok")))
+        let c = RemoteConnection(store: store, opener: mac)
+        c.start()
+        await waitFor { c.state.isConnected }
+        return c
+    }
+
+    func waitFor(_ what: String = "", timeout: TimeInterval = 3, _ condition: @escaping () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(condition(), "timed out waiting \(what)")
+    }
+
+    func hellos(_ mac: FakeMac) -> Int { mac.requests.filter { $0.method == "hello" }.count }
+
+    func testASlowRequestIsNotALostConnection() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        mac.silent = ["factory.board"]
+        do {
+            _ = try await c.rpc.call("factory.board", timeout: 0.1)
+            XCTFail("it should time out")
+        } catch let e as RemoteError {
+            XCTAssertEqual(e.code, ErrorCode.timeout)
+        } catch { XCTFail("\(error)") }
+        c.checkResponsive()
+        await waitFor("two pings") { mac.pings >= 1 }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(c.state.isConnected, "the Mac answers pings, so it is only busy")
+        XCTAssertEqual(hellos(mac), 1, "no reconnect")
+        XCTAssertFalse(mac.current?.closed ?? true)
+        c.stop()
+    }
+
+    func testMissedPongsReconnectAtOnceWithoutBackoff() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        mac.pongs = false
+        let began = Date()
+        c.checkResponsive()
+        await waitFor("reconnected") { self.hellos(mac) == 2 && c.state.isConnected }
+        XCTAssertEqual(mac.pings, LinkCheck.slowAnswer.pings, "two missed pongs before it gives the link up")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 0.9, "no backoff before the new try")
+        c.stop()
+    }
+
+    func testComingBackFromTheBackgroundReconnectsQuietly() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        var seen: [ConnectionState] = []
+        mac.pongs = false
+        c.onForeground()
+        let deadline = Date().addingTimeInterval(2)
+        while hellos(mac) < 2 && Date() < deadline {
+            if seen.last != c.state { seen.append(c.state) }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        await waitFor("connected again") { c.state.isConnected && self.hellos(mac) == 2 }
+        XCTAssertEqual(mac.pings, 1, "one quick ping")
+        XCTAssertFalse(seen.contains { if case .reconnecting = $0 { return true }; if case .unreachable = $0 { return true }; return false },
+                       "never a failure to show: \(seen)")
+        var overlay = OfflineOverlay()
+        let t0 = Date()
+        overlay.update(connected: false, now: t0)
+        overlay.update(connected: true, now: t0.addingTimeInterval(0.5))
+        XCTAssertEqual(overlay.appearances, 0)
+        c.stop()
+    }
+
+    func testALiveLinkStaysAfterTheBackground() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        c.onForeground()
+        await waitFor("pinged") { mac.pings == 1 }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(c.state.isConnected)
+        XCTAssertEqual(hellos(mac), 1)
+        c.stop()
+    }
+
+    func testWritesWaitForTheReconnectAndGoOnceInOrder() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        mac.reachable = []
+        mac.drop()
+        await waitFor("down") { !c.state.isConnected }
+        var answers: [String] = []
+        for text in ["one", "two", "three"] {
+            Task { @MainActor in
+                guard await c.awaitConnectedForWrite() else { return answers.append("gave up") }
+                let r = try? await c.rpc.call("session.send", jsonOf(("id", "s1"), ("text", text)))
+                answers.append(r?.bool("sent") == true ? text : "failed")
+            }
+            await Task.yield()
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(c.writes.count, 3, "queued while reconnecting, not failed")
+        mac.reachable = ["192.168.1.5"]
+        c.retryNow()
+        await waitFor("sent") { answers.count == 3 }
+        XCTAssertEqual(answers, ["one", "two", "three"])
+        XCTAssertEqual(mac.requests.filter { $0.method == "session.send" }.map { $0.params.string("text") ?? "" }, ["one", "two", "three"],
+                       "each once, oldest first")
+        c.stop()
+    }
+
+    func testARequestCutOffBySocketLossMayHaveArrived() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        mac.silent = ["session.send"]
+        async let r = c.rpc.call("session.send", jsonOf(("id", "s1"), ("text", "hi")))
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        mac.drop()
+        do {
+            _ = try await r
+            XCTFail()
+        } catch let e as RemoteError {
+            XCTAssertEqual(e.code, ErrorCode.interrupted)
+            XCTAssertTrue(e.mayHaveArrived)
+            XCTAssertTrue(e.isOffline)
+        } catch { XCTFail("\(error)") }
+        c.stop()
+    }
+
+    func testRemovedPhoneFailsQueuedWrites() async {
+        let mac = FakeMac()
+        let c = await connected(mac)
+        mac.reachable = []
+        mac.drop()
+        await waitFor("down") { !c.state.isConnected }
+        var result: Bool?
+        Task { @MainActor in result = await c.awaitConnectedForWrite() }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        mac.unauthorized = true
+        mac.reachable = ["192.168.1.5"]
+        c.retryNow()
+        await waitFor("failed") { result != nil }
+        XCTAssertEqual(result, false)
+        c.stop()
+    }
+
+    func testLivenessCountsMissedPongsInARow() {
+        var l = Liveness()
+        XCTAssertTrue(l.after(answered: false), "one miss is a hiccup")
+        XCTAssertTrue(l.after(answered: true))
+        XCTAssertTrue(l.after(answered: false))
+        XCTAssertFalse(l.after(answered: false), "two in a row: gone")
+    }
+
+    func testReadsAreLimitedAndAllFinish() async {
+        let limiter = CallLimiter(limit: 4)
+        var done = 0
+        await withTaskGroup(of: Void.self) { g in
+            for _ in 0..<20 {
+                g.addTask { @MainActor in
+                    await limiter.run { try? await Task.sleep(nanoseconds: 5_000_000) }
+                    done += 1
+                }
+            }
+        }
+        XCTAssertEqual(done, 20)
+        XCTAssertEqual(limiter.peak, 4)
+        XCTAssertEqual(limiter.running, 0)
     }
 }

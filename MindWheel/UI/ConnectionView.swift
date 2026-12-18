@@ -21,7 +21,7 @@ struct ConnectionView: View {
                             Text(m.macName).font(.body.weight(.medium))
                             Text(active ? status : "Paired").font(.caption).foregroundStyle(active && app.connection.state.isConnected ? Brand.done : .secondary)
                             if active, case let .connected(_, host, hello) = app.connection.state {
-                                Text("\(host) · MindWheel \(hello.version) · \(hello.brain)").font(.caption2).foregroundStyle(.secondary)
+                                Text("\(host) · MindWheel \(hello.appVersion ?? String(hello.version)) · \(hello.brain)").font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()

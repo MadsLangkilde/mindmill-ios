@@ -117,7 +117,7 @@ final class RpcChannelTests: XCTestCase {
         async let b = rpc.call("y")
         await Task.yield()
         rpc.failAll()
-        do { _ = try await b; XCTFail() } catch { XCTAssertEqual((error as? RemoteError)?.code, ErrorCode.offline) }
+        do { _ = try await b; XCTFail() } catch { XCTAssertEqual((error as? RemoteError)?.code, ErrorCode.interrupted) }
         XCTAssertFalse(rpc.isOpen)
         do { _ = try await rpc.call("z"); XCTFail() } catch { XCTAssertEqual((error as? RemoteError)?.code, ErrorCode.offline) }
     }

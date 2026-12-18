@@ -135,7 +135,7 @@ final class TestBuilds {
                     app.problem(o.speech.isEmpty ? "Building \(target.title) didn't work." : o.speech, action: "Open Test", route: .test)
                 }
             } catch {
-                let offline = (error as? RemoteError)?.code == ErrorCode.offline
+                let offline = (error as? RemoteError)?.isOffline == true
                 noBuild(sent.on && offline
                     ? "The connection to \(mac) closed before it answered. It may still be building: Test shows how it went once the phone is connected again."
                     : error.userMessage)

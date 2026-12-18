@@ -89,8 +89,10 @@ final class AppModel {
     /// at once and refresh quietly behind them.
     @ObservationIgnored let cache = ResponseCache(disk: FileCacheDisk())
     @ObservationIgnored private var cacheSaving: Task<Void, Never>?
-    /// The "Reconnecting…" overlay: only after the Mac has been gone a moment, never for a blip.
+    /// The "Reconnecting…" overlay: only after the Mac has been gone a while, never for a blip or a quiet reconnect.
     private(set) var overlay = OfflineOverlay()
+    /// Updating MindWheel on the Mac from the phone.
+    let updates = MacUpdates()
     @ObservationIgnored private var overlayCheck: Task<Void, Never>?
     /// Connected at least once since launch, for "Connecting…" or "Reconnecting…".
     private(set) var connectedOnce = false
@@ -106,6 +108,8 @@ final class AppModel {
     private(set) var reviewCards: [JSONObject] = []
     private(set) var structure = AppStructure.default()
     @ObservationIgnored let layouts = PhoneLayouts(store: DefaultsStore())
+    /// When each working session was first seen working, for Home's ticking clocks.
+    @ObservationIgnored let workingClock = WorkingClock()
     /// Bumps when a layout is saved: screens that read one draw again.
     private(set) var layoutsVersion = 0
     private(set) var factsToApprove = 0
@@ -125,6 +129,9 @@ final class AppModel {
     /// The delivery the user asked to install from a review card: it opens as soon as the Mac sends it.
     @ObservationIgnored var awaitingInstall: String?
 
+    /// At most a few reads in flight to the Mac at once; writes never wait here.
+    @ObservationIgnored let reads = CallLimiter(limit: 4)
+    @ObservationIgnored private var refreshSoonTask: Task<Void, Never>?
     @ObservationIgnored private var catalog: (actions: [ActionInfo], areas: [String])?
     @ObservationIgnored private var wasConnected = false
     @ObservationIgnored private var structureReload: Task<Void, Never>?
@@ -143,6 +150,7 @@ final class AppModel {
         settings = loaded
         connection = RemoteConnection(store: store)
         connection.helloExtras = jsonOf(("app", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"))
+        updates.app = self
         actions = ActionRunner(call: { [unowned self] m, p in try await self.call(m, p) }, ask: { [unowned self] q in await self.confirmations.ask(q) })
         lastActive = connection.active?.fingerprint
         connection.rpc.onEvent { [weak self] name, data in self?.handle(name, data) }
@@ -229,6 +237,7 @@ final class AppModel {
             Task { await loadUsage() }
         }
         if !connected && wasConnected && voice.active { voice.end() }
+        if connected != wasConnected { updates.connectionChanged(connected: connected, running: connection.lastHello?.appVersion) }
         wasConnected = connected
     }
 
@@ -292,9 +301,10 @@ final class AppModel {
 
     // MARK: Overlay
 
-    private func updateOverlay() {
+    func updateOverlay() {
         var o = overlay
-        o.update(connected: connection.state.isConnected, paired: !connection.pairings.isEmpty && !askingWhich, now: Date())
+        o.update(connected: connection.state.isConnected,
+                 paired: !connection.pairings.isEmpty && !askingWhich && !updates.flow.hidesOverlay, now: Date())
         if o != overlay { overlay = o }
         overlayCheck?.cancel()
         guard let at = overlay.nextCheck() else { return }
@@ -367,6 +377,14 @@ final class AppModel {
     }
 
     func setHome(_ layout: DashboardLayout) { saveLayout(.home, layout.mode, layout.serialized) }
+
+    /// What each tile on the mode's Home is set to show.
+    func homeOptions(_ mode: Mode) -> TileOptions {
+        _ = layoutsVersion
+        return layouts.options(mode, instance: layoutInstance)
+    }
+
+    func setHomeOptions(_ mode: Mode, _ options: TileOptions) { saveLayout(.tileOptions, mode, options.serialized) }
 
     func strip(_ kind: PhoneLayouts.Kind, _ mode: Mode = .build) -> StripLayout {
         _ = layoutsVersion
@@ -504,19 +522,35 @@ final class AppModel {
         return try await send(method, params, timeout: timeout)
     }
 
+    /// Reads wait a few seconds for the connection and take turns (at most `reads.limit` at once). Writes (answers,
+    /// messages, starts) made while the phone reconnects queue and go out, once each and in order, when it is back.
     private func send(_ method: String, _ params: JSONObject, timeout: TimeInterval) async throws -> JSONObject {
+        let write = CachePolicy.changes(CacheKey(method, params))
         if !connection.rpc.isOpen {
-            let ok = await connection.awaitConnected(timeout: 8)
+            let ok = write ? await connection.awaitConnectedForWrite() : await connection.awaitConnected(timeout: 8)
             if !ok {
                 let name = connection.pairedMacName ?? "the Mac"
                 throw RemoteError(ErrorCode.offline, "Can't reach \(name) right now. Check the connection and try again.")
             }
         }
         do {
-            return try await connection.rpc.call(method, params, timeout: timeout)
+            if write { return try await connection.rpc.call(method, params, timeout: timeout) }
+            return try await reads.run { try await connection.rpc.call(method, params, timeout: timeout) }
         } catch let e as RemoteError where e.code == ErrorCode.timeout {
             connection.checkResponsive()
             throw e
+        }
+    }
+
+    /// `index.changed` comes in bursts: the screens reload once, when it settles.
+    private func refreshSoon() {
+        refreshSoonTask?.cancel()
+        refreshSoonTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Coalesce.burst * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.refreshSoonTask = nil
+            self.refresh += 1
+            await self.loadStructure()
         }
     }
 
@@ -572,10 +606,11 @@ final class AppModel {
         }
         switch name {
         case "index.changed":
-            refresh += 1
-            Task { await loadStructure() }
+            refreshSoon()
         case "usage.changed":
             usage = Usage.parse(data)
+        case "app.update.progress":
+            updates.event(data)
         case "projects.changed":
             Task {
                 try? await connection.refreshState()

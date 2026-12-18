@@ -133,8 +133,10 @@ def _board(f):
                          session="b3", sessionTitle="#4198 Cart badge", now="Running the tests (CartTests)", started=1764400000,
                          landing=_landing("local", "Only on this Mac", "The work is on feature/4198-cart-badge on this Mac; nothing is pushed yet.",
                                           "feature/4198-cart-badge", unpushed=3)),
-                   _card(4215, "Rename “Basket” to “Cart” everywhere", "working", busy=busy, active=True, session="b5", helpers=1,
-                         now="Writing the code", continues=True)]
+                   _card(4215, "Rename “Basket” to “Cart” everywhere", "working", busy=False, active=True, session="b5", helpers=1,
+                         now="Writing the code", continues=True, waitsFor="Waits for the test suite to finish"),
+                   _card(4219, "Track checkout drop-off", "working", busy=busy, active=True, session="b10", now="Adding the events",
+                         landing=_landing("unknown", "Not known", "Where its code is wasn't worked out."))]
         needs = [_card(4211, "Apple Pay in checkout", "needsYou", session="b1", sessionTitle="#4211 Apple Pay", active=True,
                        waits={"kind": "question", "question": "q1", "text": f["questions"][0]["text"] if f["questions"] else "Which way?",
                               "options": f["questions"][0]["options"] if f["questions"] else []},
@@ -145,6 +147,10 @@ def _board(f):
                  _card(4224, "New look for the checkout button", "needsYou", session="lk1", sessionTitle="#4224 Button looks", active=True,
                        waits={"kind": "session", "text": "I drew two looks for the button. Which one?", "options": ["Rounded", "Flat"],
                               "previews": {"id": "pv-buttons", "titles": ["Rounded", "Flat"]}})]
+        needs.append(_card(4199, "Coupon field on the cart", "needsYou", session="b11", active=False, canFinish=True, outcome="Resolved",
+                           waits={"kind": "question", "question": "q4199", "text": "Pull request #315 was merged into main. Should I move #4199 to Done?",
+                                  "options": ["Move to Done", "Keep it open"]},
+                           landing=_landing("main", "In main", "Merged into main with pull request #315.")))
         pr318 = _landing("pullRequest", "PR #318 open", "Pull request #318 waits for your review before it goes into main.",
                          "feature/4205-gift-cards", pr=318)
         if REVIEWS[4205] == "waiting":
@@ -154,7 +160,7 @@ def _board(f):
                                       "options": ["Approve and complete", "Ask for changes", "Review it with Claude", "Someone else reviews it"],
                                       "pr": {"number": 318, "url": "https://example.com/acme/pulls/318", "title": "Gift cards at checkout"}}))
         review = [_card(4201, "Show delivery time on the order page", "review", session="b4", sessionTitle="#4201 Delivery time", active=False,
-                        outcome="Resolved", now="Pull request #317 waits for a review.",
+                        outcome="Resolved", now="Pull request #317 waits for a review.", canFinish=True,
                         landing=_landing("pullRequest", "PR #317 open", "Pull request #317 waits to be merged into main.",
                                          "feature/4201-delivery-time", pr=317))]
         if REVIEWS[4205] == "others":

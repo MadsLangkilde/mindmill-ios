@@ -266,6 +266,16 @@ struct MacMindWheelSection: View {
                         } icon: { Image(systemName: "square.stack.3d.up") }
                     }
                 }
+                if app.connection.state.isConnected && app.updates.available(app) {
+                    Button { navigate(.updateMindWheel) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Update MindWheel").foregroundStyle(.primary)
+                                if let v = app.connection.lastHello?.appVersion { Text("Running \(v)").font(.caption).foregroundStyle(.secondary) }
+                            }
+                        } icon: { Image(systemName: "arrow.down.circle") }
+                    }
+                }
                 ButtonRow {
                     if app.connection.state.isConnected || canRestartMindWheel(mac, app.connection.state) { RestartMindWheelButton() }
                     StartMindWheelButton()

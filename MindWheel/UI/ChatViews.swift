@@ -87,9 +87,16 @@ final class ChatModel {
 
     private func deliver(_ id: String, key: Int, text: String, display: String?, spoken: Bool, app: AppModel) async throws {
         do {
-            _ = try await app.call("session.send", jsonOf(("id", id), ("text", text), ("display", display), ("spoken", spoken ? true : nil)))
+            _ = try await app.call("session.send", jsonOf(("id", id), ("text", text), ("display", display), ("spoken", spoken ? true : nil)),
+                                   timeout: 60)
             log.markSent(key: key)
             await fetch(app)
+        } catch let e as RemoteError where e.mayHaveArrived {
+            _ = await app.connection.awaitConnected(timeout: 20)
+            await fetch(app)
+            guard log.hasPending(key: key) else { return }
+            log.failPending(key: key)
+            throw e
         } catch {
             if (error as? RemoteError)?.code == "limited" { log.dropPending(key: key) } else { log.failPending(key: key) }
             throw error
@@ -153,6 +160,7 @@ final class SessionChats {
 /// messages wait, live chat, and the box.
 struct ChatPane<Header: View>: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let chat: ChatModel
     var placeholder = "Message"
     var empty = "No messages yet."
@@ -210,6 +218,17 @@ struct ChatPane<Header: View>: View {
         let liveTarget = session?.background == nil ? chat.id.map { LiveChatTarget.session($0) } : nil
         let liveHere = liveTarget.flatMap { app.live.here($0) } != nil
         let liveKey = app.live.chat.sentTurns + (app.voice?.bubbles.count ?? 0)
+        let tracker = session?.trackerAsk
+        let answerable = waiting != nil || active != nil || log.refused || session?.asksArchive == true || session?.trustAsk != nil
+            || ask != nil || tracker != nil || session?.background != nil || session?.prOutcome?.asks == true || session?.foreignFolder != nil
+        let lastReply = items.last { $0.role == "assistant" && $0.from == nil && !$0.local }?.text
+        let fallback: (text: String, options: [String])? = {
+            guard !locked, case let .question(t, o) = NeedsYouAnswer.of(session, answerable: answerable, lastReply: lastReply) else { return nil }
+            return (t, o)
+        }()
+        let cards = [log.refused && !busy ? "refused" : "", session?.asksArchive == true && !chat.archiveAnswered && !busy ? "archive" : "",
+                     session?.trustAsk != nil ? "trust" : "", ask != nil ? "ask" : "", tracker.map { "tracker\($0.workItem)\($0.event)" } ?? "",
+                     fallback?.text ?? ""].joined(separator: "|")
         VStack(spacing: 0) {
             if session?.incognito == true { IncognitoLine() }
             if let p = session?.progress, session?.role != "overseer" { SessionProgressLine(progress: p, busy: busy) }
@@ -243,6 +262,7 @@ struct ChatPane<Header: View>: View {
                     .scrollTargetLayout()
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
+                    .animation(.motion(reduceMotion), value: waiting)
                 }
                 .onScrollTargetVisibilityChange(idType: String.self) { ids in topRow = ids.first { $0 != "end" } }
                 .fadingEdges()
@@ -296,16 +316,28 @@ struct ChatPane<Header: View>: View {
                 }
                 if log.refused && !busy && session?.background == nil, let id = chat.id {
                     PermissionCard(session: id, denials: log.denials) { await chat.fetch(app) }
+                        .transition(.card)
                 }
                 if session?.asksArchive == true && !chat.archiveAnswered && !busy {
                     ArchiveAskCard(enabled: !locked, answer: answerArchive)
+                        .transition(.card)
                 }
                 if let trust = session?.trustAsk {
                     TrustAskCard(ask: trust, enabled: !chat.trustAnswering, answer: answerTrust)
+                        .transition(.card)
                 }
                 if let ask {
                     SessionAskCard(ask: ask, enabled: !locked, answer: { send($0, settling: ask) },
                                    dismiss: { dismissQuestion(at: active, ask: ask) })
+                        .transition(.card)
+                }
+                if let tracker, let id = chat.id {
+                    TrackerAskCard(session: id, ask: tracker) { await chat.fetch(app) }
+                        .transition(.card)
+                }
+                if let fallback {
+                    QuestionAnswerCard(text: fallback.text, options: fallback.options) { send($0) }
+                        .transition(.card)
                 }
                 if log.queued > 0 { QueuedLine(count: log.queued) }
                 if let s = session, s.background != nil, let id = chat.id {
@@ -319,6 +351,7 @@ struct ChatPane<Header: View>: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, liveHere ? 0 : 8)
+            .animation(.motion(reduceMotion), value: cards)
         }
         .environment(\.liveNamespace, liveNS)
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: liveKey)
@@ -357,6 +390,11 @@ struct ChatPane<Header: View>: View {
                                      answer: answerable ? { send($0) } : nil,
                                      dismiss: index == waiting ? { dismissQuestion(at: index, ask: nil) } : nil)
                     if !above { replyLinks(index, item, answerable: answerable) }
+                    if index == waiting || answerable, ReplyParts.trailing(item.text) == nil,
+                       YesNo.isYesNo(NeedsYouText.question(item.text)) {
+                        ChoiceButtons(choices: ReplyChoices(options: ["Yes", "No"].map { ChoiceOption(label: $0) })) { send($0) }
+                            .transition(.card)
+                    }
                 }
             } else if item.role == "user" {
                 UserMessage(item: item, resend: resend, discard: { chat.discard(key: $0) })

@@ -49,9 +49,27 @@ public struct FactoryBoard: Equatable, Sendable {
         public var landing: Landing?
         /// It waits in In review or Needs you with its session idle: the user may move it to Done by hand.
         public var canFinish = false
+        /// What a task in Working waits for while its session isn't running, when the Mac says.
+        public var waitsFor: String?
 
         public var id: Int { workItem }
         public var isTask: Bool { kind == "task" }
+
+        /// In the Working lane: running now (a pulsing green dot), or waiting for something (and what).
+        public var activity: Activity? {
+            guard lane == "working" else { return busy ? .working : nil }
+            if busy { return .working }
+            return .waiting(waitsFor ?? now.map { "Waiting · \($0)" } ?? "Waiting for its session to go on")
+        }
+
+        public enum Activity: Equatable, Sendable {
+            case working
+            case waiting(String)
+        }
+
+        /// "Move to Done" shows only where the factory asks about it (a factory question on the card): merged items move
+        /// to Done by themselves.
+        public var offersFinish: Bool { canFinish && waits?.kind == "question" }
 
         /// The line under the title: why it needs the user, else what it does now.
         public var line: String? { waits?.line ?? now }
@@ -182,8 +200,9 @@ public struct FactoryBoard: Equatable, Sendable {
             unassigned: o.bool("unassigned") == true, continues: o.bool("continues") == true, queued: o.bool("queued") == true,
             started: o.double("started"),
             waits: o.obj("waits").map(waits),
-            landing: o.obj("landing").map(Landing.parse),
-            canFinish: o.bool("canFinish") == true)
+            landing: Landing.known(o.obj("landing")),
+            canFinish: o.bool("canFinish") == true,
+            waitsFor: blankToNil(o.string("waitsFor")))
     }
 }
 

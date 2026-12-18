@@ -32,8 +32,8 @@ struct MetersCard: View {
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    /// Nearly all of it: orange, as a warning that the rest is small.
-    static func tint(_ fraction: Double) -> Color { fraction >= 0.9 ? .orange : Brand.accent }
+    /// Nearly all of it: the error colour, as a warning that the rest is small.
+    static func tint(_ fraction: Double) -> Color { fraction >= 0.9 ? Brand.needsYou : Brand.accent }
 
     static func inline(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)

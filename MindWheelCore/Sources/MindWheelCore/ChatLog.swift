@@ -303,6 +303,9 @@ public struct ChatLog: Equatable, Sendable {
         notes = notes.map { $0.after == key ? Note(text: $0.text, count: count) : $0 }
     }
 
+    /// Still on its way (or not sent): the transcript doesn't have it yet.
+    public func hasPending(key: Int) -> Bool { pending.contains { $0.key == key } }
+
     public mutating func failPending(key: Int) {
         pending = pending.map { var p = $0; if p.key == key { p.failed = true; p.sent = false }; return p }
     }
