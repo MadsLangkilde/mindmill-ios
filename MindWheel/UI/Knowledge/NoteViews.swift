@@ -22,7 +22,7 @@ struct NoteActions: View {
             FlowLayout {
                 Button {
                     Task { if let s = await session("note.discuss", spoken: true) { navigate(.sessionChat(id: s, title: title)) } }
-                } label: { Label(busy == "note.discuss" ? "Starting…" : "Talk it through", systemImage: "mic") }
+                } label: { Label(busy == "note.discuss" ? "Starting…" : "Talk it through", icon: "mic") }
                 .buttonStyle(.borderedProminent)
                 Button(busy == "note.sort" ? "Sorting…" : "Sort it") {
                     Task { if let s = await session("note.sort", spoken: false) { navigate(.sessionChat(id: s, title: title)) } }
@@ -87,7 +87,7 @@ struct NewNoteView: View {
             }
             Section { TextField("Title (optional)", text: $title) }
             if let problem {
-                Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                Section { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
             }
             Section {
                 FlowLayout {
@@ -95,7 +95,7 @@ struct NewNoteView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button { toggleDictation() } label: {
-                        Label(dictation.listening ? "Stop dictating" : "Dictate", systemImage: "mic")
+                        Label(dictation.listening ? "Stop dictating" : "Dictate", icon: "mic")
                     }
                     .buttonStyle(.bordered)
                     Button("Cancel") { dismiss() }.buttonStyle(.bordered)

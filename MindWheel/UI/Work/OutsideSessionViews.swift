@@ -34,7 +34,7 @@ struct OutsideSessionRow: View {
     var body: some View {
         Button { navigate(.outsideSession(id: session.id, title: session.title)) } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: session.symbol)
+                Image(icon: session.symbol)
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
                     .padding(.top, 2)
@@ -52,13 +52,13 @@ struct OutsideSessionRow: View {
         }
         .disabled(working)
         .contextMenu {
-            Button { navigate(.outsideSession(id: session.id, title: session.title)) } label: { Label("Open", systemImage: "arrow.up.right") }
-            Button { carry(.together) } label: { Label("Work on It Together", systemImage: "person.2") }
-            Button { carry(.takeOver) } label: { Label("Take It Over", systemImage: "arrow.right.doc.on.clipboard") }
+            Button { navigate(.outsideSession(id: session.id, title: session.title)) } label: { Label("Open", icon: "arrow.up.right") }
+            Button { carry(.together) } label: { Label("Work on It Together", icon: "person.2") }
+            Button { carry(.takeOver) } label: { Label("Take It Over", icon: "arrow.right.doc.on.clipboard") }
             if session.ignored {
-                Button { ignore(false) } label: { Label("Show Again", systemImage: "eye") }
+                Button { ignore(false) } label: { Label("Show Again", icon: "eye") }
             } else {
-                Button { ignore(true) } label: { Label("Ignore", systemImage: "eye.slash") }
+                Button { ignore(true) } label: { Label("Ignore", icon: "eye.slash") }
             }
         }
     }
@@ -160,7 +160,7 @@ struct OutsideSessionView: View {
             Label {
                 Text(o.title).font(.headline).fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: o.symbol).foregroundStyle(.secondary)
+                Image(icon: o.symbol).foregroundStyle(.secondary)
             }
             Text(([o.caption()] + [scope, o.cwd.isEmpty ? nil : o.cwd].compactMap { $0 }).joined(separator: " · "))
                 .font(.caption)
@@ -168,7 +168,7 @@ struct OutsideSessionView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let warning = o.activeWarning {
-                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                Label(warning, icon: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(Brand.waiting)
                     .fixedSize(horizontal: false, vertical: true)
@@ -186,9 +186,9 @@ struct OutsideSessionView: View {
             Text(o.togetherText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(o.takeOverText).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+                Label(failure, icon: "exclamationmark.triangle")
                     .font(.footnote)
-                    .foregroundStyle(Brand.needsYou)
+                    .foregroundStyle(Brand.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

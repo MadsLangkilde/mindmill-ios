@@ -1,3 +1,4 @@
+import SwiftUI
 #if DEBUG
 import Foundation
 import MindWheelCore
@@ -5,7 +6,8 @@ import MindWheelCore
 /// For trying screens in the simulator against Scripts/fake-mac: `MINDWHEEL_PAIR` pairs with an invite on launch,
 /// `MINDWHEEL_MODE` picks Plan or Build, `MINDWHEEL_SCREEN` opens a screen, `MINDWHEEL_BOARD` lays factory boards out
 /// as lanes or a list, `MINDWHEEL_UPDATE_TO` starts updating the Mac to that version, `MINDWHEEL_HOME_LAYOUT` and
-/// `MINDWHEEL_TILE_OPTIONS` set the mode's Home and its tiles' options. Debug builds only.
+/// `MINDWHEEL_TILE_OPTIONS` set the mode's Home and its tiles' options, `MINDWHEEL_WIDTH` narrows the app to that many
+/// points to check small widths. Debug builds only.
 extension AppModel {
     func debugLaunch() {
         let env = ProcessInfo.processInfo.environment
@@ -141,3 +143,18 @@ enum DebugRoutes {
     }
 }
 #endif
+
+extension View {
+    /// The app narrowed to `MINDWHEEL_WIDTH` points in debug builds.
+    @ViewBuilder func debugWidth() -> some View {
+        #if DEBUG
+        if let w = ProcessInfo.processInfo.environment["MINDWHEEL_WIDTH"].flatMap(Double.init) {
+            frame(width: w).frame(maxWidth: .infinity).background(Color.black.ignoresSafeArea())
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}

@@ -20,12 +20,12 @@ struct BrowserScreen: View {
                 if !preview, let u = URL(string: url) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button { UIApplication.shared.open(u) } label: { Label("Open in default browser", systemImage: "safari") }
+                            Button { UIApplication.shared.open(u) } label: { Label("Open in default browser", icon: "safari") }
                             Button {
                                 UIPasteboard.general.string = url
-                            } label: { Label("Copy link", systemImage: "doc.on.doc") }
-                            Button { attempt += 1 } label: { Label("Reload", systemImage: "arrow.clockwise") }
-                        } label: { Image(systemName: "ellipsis.circle") }
+                            } label: { Label("Copy link", icon: "doc.on.doc") }
+                            Button { attempt += 1 } label: { Label("Reload", icon: "arrow.clockwise") }
+                        } label: { Image(icon: "ellipsis.circle") }
                         .accessibilityLabel("More")
                     }
                 }
@@ -81,7 +81,7 @@ struct SlideProblem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: "exclamationmark.circle").font(.headline).foregroundStyle(Brand.needsYou)
+            Label(title, icon: "exclamationmark.circle").font(.headline).foregroundStyle(Brand.error)
             Text(why).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ButtonRow {
                 if let u = URL(string: url), ReplyLinks.isWebUrl(url) {

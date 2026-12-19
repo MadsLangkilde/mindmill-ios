@@ -120,11 +120,11 @@ struct LiveVoiceOverlay: View {
             if s.mode == .speaking, let said = s.speaking {
                 Button(action: stopSpeaking) {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "speaker.wave.2.fill").foregroundStyle(Brand.teal)
+                        Image(icon: "speaker.wave.2.fill").foregroundStyle(Brand.teal)
                         Text(said).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Image(systemName: "stop.circle").foregroundStyle(.secondary)
+                        Image(icon: "stop.circle").foregroundStyle(.secondary)
                     }
                     .padding(10)
                     .background(Brand.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -152,7 +152,7 @@ struct LiveVoiceOverlay: View {
                 } else if s.working, let stopWork {
                     Button("Stop", action: stopWork).buttonStyle(.bordered)
                 }
-                Button(role: .destructive) { app.live.end() } label: { Label("End voice", systemImage: "xmark") }
+                Button(role: .destructive) { app.live.end() } label: { Label("End voice", icon: "xmark") }
                     .buttonStyle(.bordered)
             }
         }
@@ -263,7 +263,7 @@ struct PauseRing: View {
                 Circle().stroke(Color.white.opacity(0.35), lineWidth: 2.5)
                 Circle().trim(from: 0, to: left).stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                if started == nil { Image(systemName: "arrow.up").font(.caption2.weight(.bold)) }
+                if started == nil { Image(icon: "arrow.up").font(.caption2.weight(.bold)) }
             }
         }
         .accessibilityHidden(true)

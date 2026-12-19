@@ -33,7 +33,7 @@ struct AllActionsView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack {
                                         Text(a.title).foregroundStyle(.primary)
-                                        if a.isRisky { Image(systemName: "exclamationmark.shield").foregroundStyle(Brand.needsYou).accessibilityLabel("Asks first") }
+                                        if a.isRisky { Image(icon: "exclamationmark.shield").foregroundStyle(Brand.error).accessibilityLabel("Asks first") }
                                     }
                                     if !a.about.isEmpty { Text(a.about).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
                                 }
@@ -104,8 +104,8 @@ struct RunActionView: View {
             }
             if let o = outcome {
                 Section("Result") {
-                    Label(o.speech.isEmpty ? statusText(o.status) : o.speech, systemImage: o.ok ? "checkmark.circle" : o.status == .cancelled ? "xmark.circle" : "exclamationmark.triangle")
-                        .foregroundStyle(o.ok ? Brand.done : o.status == .cancelled ? .secondary : Brand.needsYou)
+                    Label(o.speech.isEmpty ? statusText(o.status) : o.speech, icon: o.ok ? "checkmark.circle" : o.status == .cancelled ? "xmark.circle" : "exclamationmark.triangle")
+                        .foregroundStyle(o.ok ? Brand.done : o.status == .cancelled ? .secondary : Brand.error)
                 }
                 DataBlocksView(blocks: DataView.blocks(o.dataValue))
             }
@@ -154,7 +154,7 @@ struct ParamField: View {
                 TextField(spec.label, text: $value, axis: .vertical).lineLimit(1...6)
             }
             if !spec.about.isEmpty { Text(spec.about).font(.caption).foregroundStyle(.secondary) }
-            if let problem { Text(problem).font(.caption).foregroundStyle(Brand.needsYou) }
+            if let problem { Text(problem).font(.caption).foregroundStyle(Brand.error) }
         }
     }
 
@@ -225,9 +225,9 @@ struct ActionDataView: View {
             List {
                 Section {
                     Text(about).foregroundStyle(.secondary)
-                    Button { navigate(.allActions(area: area)) } label: { Label("\(area) actions", systemImage: "bolt") }
+                    Button { navigate(.allActions(area: area)) } label: { Label("\(area) actions", icon: "bolt") }
                 }
-                if !o.ok { Section { Label(o.speech, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) } }
+                if !o.ok { Section { Label(o.speech, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) } }
                 let blocks = DataView.blocks(o.dataValue)
                 if blocks.isEmpty && o.ok { Section { ListEmptyState(text: o.speech.isEmpty ? "Nothing here." : o.speech) } }
                 DataBlocksView(blocks: blocks)

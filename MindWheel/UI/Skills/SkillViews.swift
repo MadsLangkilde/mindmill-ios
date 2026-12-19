@@ -68,7 +68,7 @@ private struct SkillsPart: View {
                 Section {
                     Text("Type / in a session's message box to use one.").font(.footnote).foregroundStyle(.secondary)
                     ButtonRow {
-                        Button { navigate(.skillEditor(name: nil, location: "user", scope: app.currentScope)) } label: { Label("Add skill", systemImage: "plus") }
+                        Button { navigate(.skillEditor(name: nil, location: "user", scope: app.currentScope)) } label: { Label("Add skill", icon: "plus") }
                     }
                     if groups.isEmpty { ListEmptyState(text: "No skills yet.", systemImage: "wand.and.stars") }
                 }
@@ -247,9 +247,9 @@ private struct ToolsPart: View {
                 Section {
                     Text("Tools are MCP servers the AI can call.").font(.footnote).foregroundStyle(.secondary)
                     ButtonRow {
-                        if !adding { Button { adding = true } label: { Label("Add a server", systemImage: "plus") } }
+                        if !adding { Button { adding = true } label: { Label("Add a server", icon: "plus") } }
                         if let link = servers.connectorsURL, let u = URL(string: link) {
-                            Button { openURL(u) } label: { Label("Manage connectors", systemImage: "arrow.up.right.square") }
+                            Button { openURL(u) } label: { Label("Manage connectors", icon: "arrow.up.right.square") }
                         }
                     }
                 }
@@ -275,7 +275,7 @@ private struct ToolsPart: View {
                 ChoicePill("HTTP", selected: transport == "http") { transport = "http" }
                 ChoicePill("SSE", selected: transport == "sse") { transport = "sse" }
             }
-            if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.needsYou) }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.error) }
             FlowLayout {
                 Button(busy ? "Adding…" : "Add") { add() }.buttonStyle(.borderedProminent).disabled(busy)
                 Button("Cancel") { adding = false; problem = nil }.buttonStyle(.bordered)
@@ -373,7 +373,7 @@ struct SkillEditorView: View {
                 }
             }
             if let problem {
-                Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                Section { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
             }
             if filled && (!isNew || !content.isEmpty) {
                 Section("SKILL.md") {

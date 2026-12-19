@@ -21,15 +21,15 @@ public enum PhoneTab: String, CaseIterable, Sendable, Hashable {
 
     public var symbol: String {
         switch self {
-        case .home: return "house"
-        case .sessions: return "bubble.left.and.text.bubble.right"
-        case .knowledge: return "books.vertical"
-        case .meetings: return "person.2"
-        case .factories: return "gearshape.2"
-        case .work: return "hammer"
-        case .test: return "testtube.2"
-        case .voice: return "waveform"
-        case .more: return "ellipsis"
+        case .home: return "home"
+        case .sessions: return "sessions"
+        case .knowledge: return "knowledge"
+        case .meetings: return "meetings"
+        case .factories: return "factory"
+        case .work: return "work"
+        case .test: return "test"
+        case .voice: return "voice"
+        case .more: return "more"
         }
     }
 

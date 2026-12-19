@@ -67,7 +67,7 @@ struct TileStripSection: View {
                     Text(t.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }
-                Text(t.value).font(.title2.bold()).foregroundStyle(t.status == .needsYou ? Brand.needsYou : .primary)
+                Text(t.value).font(.title2.bold()).foregroundStyle(t.status == .needsYou ? Brand.attention : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let d = t.detail {
                     Text(d).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
@@ -93,7 +93,7 @@ struct TileStripSection: View {
                 Text("Hidden").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 FlowLayout(spacing: 8) {
                     ForEach(hidden) { t in
-                        Button { set { $0.show(t.id) } } label: { Label(t.title, systemImage: "plus") }
+                        Button { set { $0.show(t.id) } } label: { Label(t.title, icon: "plus") }
                             .buttonStyle(.bordered)
                     }
                 }
@@ -127,7 +127,7 @@ private struct StripEditing: ViewModifier {
                         s.hide(id)
                         withAnimation { app.setStrip(kind, s) }
                     } label: {
-                        Image(systemName: "minus.circle.fill")
+                        Image(icon: "minus.circle.fill")
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, Color.secondary)
                             .font(.title3)

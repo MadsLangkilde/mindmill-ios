@@ -150,7 +150,7 @@ struct TagEditor: View {
                         Button { tags.removeAll { $0 == t } } label: {
                             HStack(spacing: 4) {
                                 Text("#\(t)").fixedSize(horizontal: false, vertical: true)
-                                Image(systemName: "xmark").imageScale(.small)
+                                Image(icon: "xmark").imageScale(.small)
                             }
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Brand.accent)

@@ -81,12 +81,12 @@ struct SessionsView: View {
             if sessionFilter == nil {
                 Section {
                     if build && app.quickWork {
-                        Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") }
+                        Button { navigate(.newTask()) } label: { Label("New task", icon: "checklist") }
                             .buttonStyle(.bordered)
                     }
                     if inSpace.count > 8 {
                         HStack {
-                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            Image(icon: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("Search sessions", text: $search).textInputAutocapitalization(.never)
                         }
                     }
@@ -171,7 +171,7 @@ struct SessionsView: View {
         let needs = g.needsYou + f.questions.count
         return Button { navigate(.factoryBoard(id: f.id, name: f.name)) } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Label { Text(f.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading) } icon: { Image(systemName: "gearshape.2") }
+                Label { Text(f.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading) } icon: { Image(icon: "gearshape.2") }
                     .foregroundStyle(.primary)
                 FlowLayout {
                     Text(f.statusTitle).font(.caption).foregroundStyle(.secondary)
@@ -189,7 +189,7 @@ struct SessionsView: View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if incognito { Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
+                        if incognito { Image(icon: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
                         Text(s.title).font(.body.weight(.medium)).foregroundStyle(.primary).multilineTextAlignment(.leading)
                     }
                     let sub = SessionGroups.subtitle(s, updated: s.updatedDate?.shortText ?? "")
@@ -225,16 +225,16 @@ struct SessionsView: View {
             .padding(.vertical, 2)
         }
         .swipeActions {
-            Button(archiveTitle(s)) { toggleArchive(s) }.tint(s.archived ? Brand.running : incognito ? Brand.needsYou : .gray)
+            Button(archiveTitle(s)) { toggleArchive(s) }.tint(s.archived ? Brand.running : incognito ? Brand.error : .gray)
         }
         .contextMenu {
-            Button { s.archived ? (restoring = s) : open(s) } label: { Label("Open", systemImage: "arrow.up.right") }
-            Button { toggleArchive(s) } label: { Label(archiveTitle(s), systemImage: s.archived ? "tray.and.arrow.up" : incognito ? "trash" : "archivebox") }
+            Button { s.archived ? (restoring = s) : open(s) } label: { Label("Open", icon: "arrow.up.right") }
+            Button { toggleArchive(s) } label: { Label(archiveTitle(s), icon: s.archived ? "tray.and.arrow.up" : incognito ? "trash" : "archivebox") }
             if let origin = s.origin, origin.contains("/") {
-                Button { navigate(.entry(id: origin)) } label: { Label("Open where it started", systemImage: "doc.text") }
+                Button { navigate(.entry(id: origin)) } label: { Label("Open where it started", icon: "doc.text") }
             }
             Button { Task { await app.runAndReport("app.show", jsonOf(("screen", "session"), ("id", s.id))) } } label: {
-                Label("Show on the Mac", systemImage: "desktopcomputer")
+                Label("Show on the Mac", icon: "desktopcomputer")
             }
         }
     }

@@ -11,19 +11,19 @@ struct SessionNowRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Circle()
-                    .fill(session.needsYou ? Brand.needsYou : session.working ? Brand.running : Color.secondary.opacity(0.45))
+                    .fill(session.needsYou ? Brand.attention : session.working ? Brand.running : Color.secondary.opacity(0.45))
                     .frame(width: 8, height: 8)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
-                        if session.incognito { Image(systemName: "eye.slash").imageScale(.small).accessibilityLabel("Incognito") }
+                        if session.incognito { Image(icon: "eye.slash").imageScale(.small).accessibilityLabel("Incognito") }
                         Text(session.title)
                             .font(.subheadline.weight(session.needsYou ? .semibold : .regular))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
                     Text(RecentSessions.stateLine(session)).font(.caption).lineLimit(1)
-                        .foregroundStyle(session.needsYou ? Brand.needsYou : session.canBeArchived ? Brand.teal : .secondary)
+                        .foregroundStyle(session.needsYou ? Brand.attention : session.canBeArchived ? Brand.teal : .secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -83,10 +83,10 @@ private struct PickerRowLabel: View {
     var body: some View {
         if compact {
             HStack(spacing: 4) {
-                Image(systemName: symbol).imageScale(.small).foregroundStyle(.secondary)
+                Image(icon: symbol).imageScale(.small).foregroundStyle(.secondary)
                 Text(value).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                Image(icon: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -99,7 +99,7 @@ private struct PickerRowLabel: View {
 
     private var full: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 24)
+            Image(icon: symbol).foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(heading).font(.caption).foregroundStyle(.secondary)
                 Text(value).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
@@ -108,7 +108,7 @@ private struct PickerRowLabel: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+            Image(icon: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -138,7 +138,7 @@ struct ScopePicker: View {
                             } label: {
                                 let notes = [s.wide && g.title != nil ? "Whole project" : nil,
                                              s.id == app.connection.lastHello?.scope ? "Current on the Mac" : nil].compactMap { $0 }
-                                if s.id == app.currentScope { Label(s.title, systemImage: "checkmark") } else { Text(s.title) }
+                                if s.id == app.currentScope { Label(s.title, icon: "checkmark") } else { Text(s.title) }
                                 if !notes.isEmpty { Text(notes.joined(separator: " · ")) }
                             }
                         }
@@ -151,13 +151,13 @@ struct ScopePicker: View {
                     }
                     if let id = app.currentScope, app.connection.lastHello != nil, id != app.connection.lastHello?.scope {
                         Button { app.setScope(id, alsoOnMac: true) } label: {
-                            Label("Make \(app.currentScopeTitle) current on the Mac", systemImage: "laptopcomputer")
+                            Label("Make \(app.currentScopeTitle) current on the Mac", icon: "laptopcomputer")
                         }
                     }
-                    Button { go(.projects) } label: { Label("Manage projects…", systemImage: "gearshape") }
+                    Button { go(.projects) } label: { Label("Manage projects…", icon: "gearshape") }
                     if let i = app.connection.lastHello?.instance {
                         Button { go(.instances) } label: {
-                            Label("Instances…", systemImage: "square.stack.3d.up")
+                            Label("Instances…", icon: "square.stack.3d.up")
                             Text("Open: \(i.name)")
                         }
                     }
@@ -190,14 +190,14 @@ struct MacPicker: View {
                         ForEach(pairings.macs) { mac in
                             let on = pairings.isActive(mac)
                             Button { app.switchMac(mac.fingerprint) } label: {
-                                if on { Label(mac.macName, systemImage: "checkmark") } else { Text(mac.macName) }
+                                if on { Label(mac.macName, icon: "checkmark") } else { Text(mac.macName) }
                                 Text(MacStatus.text(mac, isActive: on, app.connection.state))
                             }
                         }
                     }
                     Section {
-                        Button { go(.pairMac) } label: { Label("Pair another Mac…", systemImage: "plus") }
-                        Button { go(.connection) } label: { Label("Manage Macs…", systemImage: "gearshape") }
+                        Button { go(.pairMac) } label: { Label("Pair another Mac…", icon: "plus") }
+                        Button { go(.connection) } label: { Label("Manage Macs…", icon: "gearshape") }
                     }
                 } label: {
                     PickerRowLabel(symbol: "laptopcomputer", heading: "Mac", value: active.macName, detail: status, compact: compact)

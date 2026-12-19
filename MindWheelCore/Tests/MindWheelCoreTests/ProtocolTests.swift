@@ -92,9 +92,9 @@ final class RpcChannelTests: XCTestCase {
         var events: [String] = []
         rpc.onEvent { name, _ in events.append(name) }
         async let answer = rpc.call("state")
-        await Task.yield()
+        for _ in 0..<200 where sent.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(sent.count, 1)
-        guard case let .request(id, method, _)? = RemoteMessage.decode(sent[0]) else { return XCTFail() }
+        guard let first = sent.first, case let .request(id, method, _)? = RemoteMessage.decode(first) else { return XCTFail() }
         XCTAssertEqual(method, "state")
         rpc.onText(#"{"event":"index.changed","data":{}}"#)
         rpc.onText(#"{"id":"\#(id)","result":{"name":"Studio"}}"#)

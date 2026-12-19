@@ -17,7 +17,7 @@ struct ForeignFolderCard: View {
             Label {
                 Text(ForeignFolderAnswer.text(folder)).fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "folder.badge.plus").foregroundStyle(Brand.accent)
+                Image(icon: "folder.badge.plus").foregroundStyle(Brand.accent)
             }
             .font(.subheadline)
             FlowLayout(spacing: 8) {
@@ -33,9 +33,9 @@ struct ForeignFolderCard: View {
             }
             .disabled(working != nil)
             if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+                Label(failure, icon: "exclamationmark.triangle")
                     .font(.footnote)
-                    .foregroundStyle(Brand.needsYou)
+                    .foregroundStyle(Brand.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

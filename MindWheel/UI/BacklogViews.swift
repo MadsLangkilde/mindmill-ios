@@ -23,7 +23,7 @@ struct BacklogView: View {
                     }
                     .pickerStyle(.segmented)
                     FlowLayout {
-                        Button { navigate(.runAction(name: "workitem.create", defaults: [:])) } label: { Label("New work item", systemImage: "plus") }
+                        Button { navigate(.runAction(name: "workitem.create", defaults: [:])) } label: { Label("New work item", icon: "plus") }
                             .buttonStyle(.borderedProminent)
                         Button { navigate(.pullRequests) } label: { Text("Pull requests") }.buttonStyle(.bordered)
                     }
@@ -120,10 +120,10 @@ struct WorkItemView: View {
                 }
                 Section {
                     Button { Task { await app.runAndReport("workitem.implement", jsonOf(("id", id), ("scope", app.currentScope))) } } label: {
-                        Label("Implement in a Build session", systemImage: "hammer")
+                        Label("Implement in a Build session", icon: "hammer")
                     }
                     if let url = URL(string: item.url), !item.url.isEmpty {
-                        Button { openURL(url) } label: { Label("Open in the tracker", systemImage: "arrow.up.right.square") }
+                        Button { openURL(url) } label: { Label("Open in the tracker", icon: "arrow.up.right.square") }
                     }
                 }
             }

@@ -31,7 +31,7 @@ struct BuildLogView: View {
             }
             if let error {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou)
+                    Label(error, icon: "exclamationmark.triangle").foregroundStyle(Brand.error)
                     Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
                 }
                 .font(.subheadline)
@@ -41,11 +41,11 @@ struct BuildLogView: View {
                     Text("First error").font(.caption.weight(.semibold))
                     Text(verbatim: first).font(.subheadline.monospaced()).textSelection(.enabled)
                 }
-                .foregroundStyle(Brand.needsYou)
+                .foregroundStyle(Brand.error)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .background(Brand.error.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
             }
             if let log {
                 if log.log.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

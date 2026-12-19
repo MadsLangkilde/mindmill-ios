@@ -6,7 +6,7 @@ import SwiftUI
 // With reduced motion everything is simply there.
 
 /// 0 → 1 once, when the chart first shows.
-private struct Reveal<Content: View>: View {
+struct Reveal<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var p: Double = 0
     var delay: Double = 0
@@ -26,8 +26,8 @@ enum ChartColors {
         switch l {
         case .upNext: return Brand.waiting.opacity(0.45)
         case .working: return Brand.running
-        case .needsYou: return Brand.spark
-        case .review: return Brand.build
+        case .needsYou: return Brand.attention
+        case .review: return Brand.waiting
         case .done: return Brand.done
         }
     }
@@ -35,7 +35,7 @@ enum ChartColors {
     static func build(_ c: BuildChip) -> Color {
         switch c {
         case .ok: return Brand.done
-        case .failed: return Brand.needsYou
+        case .failed: return Brand.error
         case .building: return Brand.build
         case .sent: return Brand.waiting.opacity(0.5)
         }
@@ -43,10 +43,19 @@ enum ChartColors {
 
     static func pr(_ k: PRKind) -> Color {
         switch k {
-        case .waiting: return Brand.spark
+        case .waiting: return Brand.attention
         case .open: return Brand.waiting.opacity(0.55)
         case .approved: return Brand.done
-        case .changes: return Brand.needsYou
+        case .changes: return Brand.error
+        }
+    }
+
+    static func needs(_ k: NeedsYouKind) -> Color {
+        switch k {
+        case .question: return Brand.attention
+        case .refusal: return Brand.attention.opacity(0.62)
+        case .workItem: return Brand.waiting
+        case .factory: return Brand.running
         }
     }
 
@@ -376,11 +385,11 @@ struct KindStack: View {
     var body: some View {
         HStack(spacing: -size * 0.28) {
             ForEach(Array(summary.shown.enumerated()), id: \.element.0) { i, kc in
-                Image(systemName: kc.0.symbol)
-                    .font(.system(size: size * 0.46, weight: .semibold))
+                Image(icon: kc.0.symbol)
+                    .font(.system(size: size * 0.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: size, height: size)
-                    .background(Brand.spark.opacity(1 - Double(i) * 0.14), in: Circle())
+                    .background(Brand.attention.opacity(1 - Double(i) * 0.14), in: Circle())
                     .overlay { Circle().strokeBorder(Color(uiColor: .systemBackground).opacity(0.9), lineWidth: 1.5) }
                     .zIndex(Double(10 - i))
                     .transition(.scale.combined(with: .opacity))
@@ -458,5 +467,221 @@ struct WorkingBar: View {
             withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { on = true }
         }
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: More visuals
+
+/// Bars per day with their parts stacked (good and failed builds), the last day full strength.
+struct StackedBarChart: View {
+    let lines: [TileSeries.Line]
+    /// Names under the columns when they are things (factories) rather than days.
+    var columns: [String]? = nil
+    let color: (Int) -> Color
+
+    var body: some View {
+        if let columns {
+            named(columns)
+        } else {
+            chart
+        }
+    }
+
+    /// One column per named thing: its count on top, its stack (never thinner than a few points, so a small one
+    /// still shows) and its name wrapping underneath.
+    private func named(_ columns: [String]) -> some View {
+        let sums = columns.indices.map { i in lines.reduce(0) { $0 + (i < $1.values.count ? $1.values[i] : 0) } }
+        let most = Double(max(sums.max() ?? 0, 1))
+        return HStack(alignment: .bottom, spacing: 12) {
+            ForEach(Array(columns.enumerated()), id: \.offset) { i, name in
+                VStack(spacing: 4) {
+                    Text(verbatim: "\(sums[i])").font(.caption.weight(.semibold).monospacedDigit())
+                    GeometryReader { g in
+                        let floor: CGFloat = sums[i] > 0 ? 12 : 0
+                        let scale = max(CGFloat(Double(sums[i]) / most) * g.size.height, floor) / max(CGFloat(Double(sums[i]) / most) * g.size.height, 1)
+                        VStack(spacing: 1) {
+                            Spacer(minLength: 0)
+                            ForEach(Array(lines.enumerated().reversed()), id: \.offset) { li, line in
+                                let v = i < line.values.count ? line.values[i] : 0
+                                if v > 0 {
+                                    Rectangle().fill(color(li))
+                                        .frame(height: max(2, CGFloat(Double(v) / most) * g.size.height * scale - 1))
+                                }
+                            }
+                        }
+                        .frame(width: min(g.size.width, 44))
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(minHeight: 30)
+                    Text(name).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder private var chart: some View {
+        let n = lines.map(\.values.count).max() ?? 0
+        let sums = (0..<n).map { i in lines.reduce(0) { $0 + (i < $1.values.count ? $1.values[i] : 0) } }
+        let most = Double(max(sums.max() ?? 0, 1))
+        Reveal { p in
+            GeometryReader { g in
+                let slot = g.size.width / CGFloat(max(n, 1))
+                let gap = columns == nil ? min(max(slot * 0.25, 1), 6) : slot - min(slot * 0.5, 40)
+                let w = max(slot - gap, 1)
+                ZStack(alignment: .bottomLeading) {
+                    ForEach(0..<n, id: \.self) { i in
+                        VStack(spacing: 1) {
+                            ForEach(Array(lines.enumerated().reversed()), id: \.offset) { li, line in
+                                let v = i < line.values.count ? line.values[i] : 0
+                                if v > 0 {
+                                    Rectangle().fill(color(li).opacity(i == n - 1 || columns != nil ? 1 : 0.75))
+                                        .frame(height: max(1, CGFloat(Double(v) / most * p) * g.size.height - 1))
+                                }
+                            }
+                        }
+                        .frame(width: w)
+                        .clipShape(RoundedRectangle(cornerRadius: min(w / 2, 3), style: .continuous))
+                        .frame(height: g.size.height, alignment: .bottom)
+                        .overlay(alignment: .bottom) {
+                            if sums[i] == 0 { Capsule().fill(Color.secondary.opacity(0.18)).frame(width: w, height: 1.5) }
+                        }
+                        .offset(x: CGFloat(i) * slot + gap / 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One bar per part, from the bottom, with their names under them.
+struct CategoryBars: View {
+    let parts: [(String, Int, Color)]
+    var values = true
+
+    var body: some View {
+        let most = Double(max(parts.map(\.1).max() ?? 0, 1))
+        Reveal { p in
+            GeometryReader { g in
+                HStack(alignment: .bottom, spacing: 8) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                        VStack(spacing: 3) {
+                            if values { Text(verbatim: "\(part.1)").font(.caption2.weight(.semibold).monospacedDigit()).lineLimit(1) }
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(part.2.gradient)
+                                .frame(height: max(2, CGFloat(Double(part.1) / most * p) * max(g.size.height - (values ? 32 : 18), 4)))
+                            Text(part.0).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Horizontal bars: a name, the bar and its number, a line each.
+struct HorizontalBars: View {
+    let parts: [(String, Int, Color)]
+    var values = true
+    var rowHeight: CGFloat = 22
+
+    var body: some View {
+        let most = Double(max(parts.map(\.1).max() ?? 0, 1))
+        Reveal { p in
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    HStack(spacing: 8) {
+                        Text(part.0).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(width: 86, alignment: .leading)
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.secondary.opacity(0.10))
+                                Capsule().fill(part.2.gradient).frame(width: max(part.1 > 0 ? 6 : 0, g.size.width * CGFloat(Double(part.1) / most * p)))
+                            }
+                        }
+                        .frame(height: min(rowHeight * 0.45, 10))
+                        if values {
+                            Text(verbatim: "\(part.1)").font(.caption.weight(.semibold).monospacedDigit()).frame(minWidth: 18, alignment: .trailing)
+                        }
+                    }
+                    .frame(height: rowHeight - 6)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+/// A grid of dots, one per thing, coloured by what it is; outlined places where there is room for more.
+struct WaffleGrid: View {
+    let dots: [Color]
+    var capacity: Int? = nil
+
+    var body: some View {
+        GeometryReader { g in
+            let slots = max(capacity ?? dots.count, dots.count, 1)
+            let (cols, size) = Self.fit(slots, in: g.size)
+            let gap = size * 0.28
+            let rows = Int(ceil(Double(slots) / Double(cols)))
+            Reveal { p in
+                VStack(alignment: .leading, spacing: gap) {
+                    ForEach(0..<rows, id: \.self) { r in
+                        HStack(spacing: gap) {
+                            ForEach(0..<cols, id: \.self) { c in
+                                let i = r * cols + c
+                                if i < slots {
+                                    Group {
+                                        if i < dots.count {
+                                            Circle().fill(dots[i].gradient)
+                                                .scaleEffect(p >= Double(i + 1) / Double(slots + 1) ? 1 : 0.2)
+                                                .opacity(p >= Double(i + 1) / Double(slots + 1) ? 1 : 0)
+                                        } else {
+                                            Circle().strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+                                        }
+                                    }
+                                    .frame(width: size, height: size)
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    /// Columns and dot size so `n` dots fill the room as fully as they can, 26 pt at most.
+    static func fit(_ n: Int, in size: CGSize) -> (Int, CGFloat) {
+        var best = (1, CGFloat(4))
+        for cols in 1...max(n, 1) {
+            let rows = CGFloat(Int(ceil(Double(n) / Double(cols))))
+            let d = min(size.width / (CGFloat(cols) * 1.28), size.height / (rows * 1.28), 22)
+            if d > best.1 { best = (cols, d) }
+        }
+        return best
+    }
+}
+
+/// One value against its limit, as a bar.
+struct ProgressBarView: View {
+    let fraction: Double
+    var color: Color
+    var height: CGFloat = 12
+
+    var body: some View {
+        GeometryReader { g in
+            Reveal { p in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.12))
+                    Capsule().fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(height, g.size.width * CGFloat(min(max(fraction, 0), 1) * p)))
+                        .shadow(color: color.opacity(0.4), radius: 4)
+                }
+            }
+        }
+        .frame(height: height)
     }
 }

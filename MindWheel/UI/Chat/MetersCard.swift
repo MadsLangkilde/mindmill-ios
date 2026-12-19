@@ -33,7 +33,7 @@ struct MetersCard: View {
     }
 
     /// Nearly all of it: the error colour, as a warning that the rest is small.
-    static func tint(_ fraction: Double) -> Color { fraction >= 0.9 ? Brand.needsYou : Brand.accent }
+    static func tint(_ fraction: Double) -> Color { fraction >= 0.9 ? Brand.error : Brand.accent }
 
     static func inline(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)

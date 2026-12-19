@@ -27,7 +27,7 @@ struct KnowledgeView: View {
             Section {
                 Button { navigate(.factsToApprove) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "lightbulb").foregroundStyle(Brand.teal).frame(width: 28)
+                        Image(icon: "lightbulb").foregroundStyle(Brand.teal).frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Facts to approve").foregroundStyle(.primary)
                             Text(app.factsToApprove == 0 ? "Nothing waits for you" : "New facts and changes waiting for your yes or no")
@@ -94,7 +94,7 @@ struct KnowledgeView: View {
                     Text(about).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 }
             } icon: {
-                Image(systemName: symbol)
+                Image(icon: symbol)
             }
         }
     }
@@ -177,7 +177,7 @@ struct PeopleView: View {
                 }
                 Section {
                     Button { Task { await app.runAndReport("people.refresh") } } label: {
-                        Label("Read the directory again", systemImage: "arrow.clockwise")
+                        Label("Read the directory again", icon: "arrow.clockwise")
                     }
                 }
             }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="3300" height="2200">
+ <!--glyph: "", point size: 100.0, font version: "", template writer version: "138.0.0"-->
+ <style>.SFSymbolsPreviewWireframe {fill:none;opacity:1.0;stroke:black;stroke-width:0.5}
+</style>
+ <g id="Notes">
+  <rect height="2200" id="artboard" style="fill:white;opacity:1" width="3300" x="0" y="0"/>
+  <line style="fill:none;stroke:black;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="292" y2="292"/>
+  <text style="stroke:none;fill:black;font-family:sans-serif;font-size:13;font-weight:bold;" transform="matrix(1 0 0 1 263 322)">Weight/Scale Variations</text>
+  <text id="template-version" style="stroke:none;fill:black;font-family:sans-serif;font-size:13;" transform="matrix(1 0 0 1 3036 1933)">Template v.3.0</text>
+ </g>
+ <g id="Guides">
+  <line id="Baseline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="696" y2="696"/>
+  <line id="Capline-S" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+  <line id="Baseline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1126" y2="1126"/>
+  <line id="Capline-M" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1055.54" y2="1055.54"/>
+  <line id="Baseline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1556" y2="1556"/>
+  <line id="Capline-L" style="fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;" x1="263" x2="3036" y1="1485.54" y2="1485.54"/>
+  <line id="left-margin-Regular-S" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1300.00" x2="1300.00" y1="600" y2="720"/>
+  <line id="right-margin-Regular-S" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1416.51" x2="1416.51" y1="600" y2="720"/>
+  <line id="left-margin-Regular-M" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1300.00" x2="1300.00" y1="1030" y2="1150"/>
+  <line id="right-margin-Regular-M" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1448.80" x2="1448.80" y1="1030" y2="1150"/>
+  <line id="left-margin-Regular-L" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1300.00" x2="1300.00" y1="1460" y2="1580"/>
+  <line id="right-margin-Regular-L" style="fill:none;stroke:#00AEEF;stroke-width:0.5;opacity:1.0;" x1="1491.95" x2="1491.95" y1="1460" y2="1580"/>
+ </g>
+ <g id="Symbols">
+  <g id="Regular-S" transform="matrix(1 0 0 1 1300.00 696)">
+   <path class="hierarchical-0:primary monochrome-0 multicolor-0:tintColor" d="M62.503 -69.212L62.503 -39.477L92.237 -39.477C94.583 -39.477 96.485 -37.575 96.485 -35.230C96.485 -32.884 94.583 -30.982 92.237 -30.982L62.503 -30.982L62.503 -1.247C62.503 1.099 60.601 3 58.255 3C55.909 3 54.007 1.099 54.007 -1.247L54.007 -30.982L24.273 -30.982C21.927 -30.982 20.025 -32.884 20.025 -35.230C20.025 -37.575 21.927 -39.477 24.273 -39.477L54.007 -39.477L54.007 -69.212C54.007 -71.558 55.909 -73.459 58.255 -73.459C60.601 -73.459 62.503 -71.558 62.503 -69.212Z"/>
+  </g>
+  <g id="Regular-M" transform="matrix(1 0 0 1 1300.00 1126)">
+   <path class="hierarchical-0:primary monochrome-0 multicolor-0:tintColor" d="M79.825 -78.630L79.825 -40.655L117.800 -40.654C120.796 -40.654 123.225 -38.226 123.225 -35.230C123.225 -32.233 120.796 -29.805 117.800 -29.805L79.825 -29.805L79.825 8.170C79.825 11.167 77.396 13.596 74.400 13.596C71.404 13.596 68.975 11.167 68.975 8.170L68.975 -29.805L31 -29.805C28.004 -29.805 25.575 -32.233 25.575 -35.230C25.575 -38.226 28.004 -40.654 31 -40.654L68.975 -40.655L68.975 -78.630C68.975 -81.626 71.404 -84.055 74.400 -84.055C77.396 -84.055 79.825 -81.626 79.825 -78.630Z"/>
+  </g>
+  <g id="Regular-L" transform="matrix(1 0 0 1 1300.00 1556)">
+   <path class="hierarchical-0:primary monochrome-0 multicolor-0:tintColor" d="M102.974 -91.215L102.974 -42.228L151.962 -42.228C155.827 -42.228 158.960 -39.095 158.960 -35.230C158.960 -31.364 155.827 -28.231 151.962 -28.231L102.974 -28.231L102.974 20.756C102.974 24.622 99.841 27.755 95.976 27.755C92.111 27.755 88.978 24.622 88.978 20.756L88.978 -28.231L39.990 -28.231C36.125 -28.231 32.992 -31.364 32.992 -35.230C32.992 -39.095 36.125 -42.228 39.990 -42.228L88.978 -42.228L88.978 -91.215C88.978 -95.081 92.111 -98.214 95.976 -98.214C99.841 -98.214 102.974 -95.081 102.974 -91.215Z"/>
+  </g>
+ </g>
+</svg>

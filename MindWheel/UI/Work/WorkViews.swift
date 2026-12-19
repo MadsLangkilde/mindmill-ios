@@ -65,7 +65,7 @@ struct WorkChoice: View {
             Menu {
                 ForEach(choices, id: \.id) { c in
                     Button { onChange(c.id) } label: {
-                        if c.id == selection { Label(c.title, systemImage: "checkmark") } else { Text(c.title) }
+                        if c.id == selection { Label(c.title, icon: "checkmark") } else { Text(c.title) }
                     }
                 }
             } label: {
@@ -74,7 +74,7 @@ struct WorkChoice: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                    Image(icon: "chevron.up.chevron.down").imageScale(.small)
                 }
             }
             .disabled(!enabled)
@@ -126,10 +126,10 @@ struct WorkProblems: View {
         VStack(alignment: .leading, spacing: 4) {
             if let title { Text(title).font(.subheadline.weight(.semibold)) }
             ForEach(problems, id: \.self) { p in
-                Label { Text(p).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.circle") }
+                Label { Text(p).fixedSize(horizontal: false, vertical: true) } icon: { Image(icon: "exclamationmark.circle") }
             }
         }
         .font(.subheadline)
-        .foregroundStyle(Brand.needsYou)
+        .foregroundStyle(Brand.error)
     }
 }

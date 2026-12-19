@@ -208,10 +208,10 @@ struct FactoryBoardView: View {
             if !b.summary.isEmpty { Text(b.summary).fixedSize(horizontal: false, vertical: true) }
             FactoryControlButtons(status: b.status, pending: pending) { run($0, jsonOf(("factory", b.id))) } extra: {
                 if app.quickWork {
-                    Button { navigate(.newTask(factory: b.id)) } label: { Label("Add tasks", systemImage: "plus") }
+                    Button { navigate(.newTask(factory: b.id)) } label: { Label("Add tasks", icon: "plus") }
                 }
                 Button { navigate(.newSession(space: "build", factory: b.id, factoryName: b.name)) } label: {
-                    Label("Ask about it", systemImage: "bubble.left.and.text.bubble.right")
+                    Label("Ask about it", icon: "bubble.left.and.text.bubble.right")
                 }
             }
         }
@@ -219,13 +219,13 @@ struct FactoryBoardView: View {
 
     private func menu(_ b: FactoryBoard) -> some View {
         Menu {
-            Button { navigate(.newSession(space: "build", factory: b.id, factoryName: b.name)) } label: { Label("New session about it", systemImage: "plus.bubble") }
-            Button { navigate(.factoryEditor(id: b.id, duplicate: false)) } label: { Label("Edit", systemImage: "pencil") }
-            Button { navigate(.factorySharing(id: b.id, name: b.name)) } label: { Label("Share…", systemImage: "person.2") }
-            Button { run("factory.item.requeue", jsonOf(("factory", b.id), ("all", true))) } label: { Label("Move all back to Up next…", systemImage: "arrow.uturn.backward") }
-            Button { navigate(.factoryEditor(id: b.id, duplicate: true)) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+            Button { navigate(.newSession(space: "build", factory: b.id, factoryName: b.name)) } label: { Label("New session about it", icon: "plus.bubble") }
+            Button { navigate(.factoryEditor(id: b.id, duplicate: false)) } label: { Label("Edit", icon: "pencil") }
+            Button { navigate(.factorySharing(id: b.id, name: b.name)) } label: { Label("Share…", icon: "person.2") }
+            Button { run("factory.item.requeue", jsonOf(("factory", b.id), ("all", true))) } label: { Label("Move all back to Up next…", icon: "arrow.uturn.backward") }
+            Button { navigate(.factoryEditor(id: b.id, duplicate: true)) } label: { Label("Duplicate", icon: "plus.square.on.square") }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(icon: "ellipsis.circle")
         }
         .accessibilityLabel("More for \(b.name)")
     }
@@ -360,7 +360,7 @@ private struct HowItWorks: View {
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 ForEach(board.lanes) { lane in
                     HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id)).frame(width: 20)
+                        Image(icon: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id)).frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(lane.title).font(.subheadline.weight(.semibold))
                             Text(lane.caption).font(.footnote).foregroundStyle(.secondary)
@@ -407,7 +407,7 @@ private struct LaneBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id))
+                Image(icon: laneIcon(lane.id)).foregroundStyle(laneColor(lane.id))
                 Text(lane.title).font(.headline).accessibilityAddTraits(.isHeader)
                 Text(verbatim: "\(lane.count)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             }
@@ -446,7 +446,7 @@ struct FinishButton: View {
                 Text("Moving to Done…").font(.footnote).foregroundStyle(.secondary)
             }
         } else if card.offersFinish {
-            Button { finish.run(card) } label: { Label("Move to Done", systemImage: "checkmark.circle") }
+            Button { finish.run(card) } label: { Label("Move to Done", icon: "checkmark.circle") }
                 .buttonStyle(.bordered)
                 .controlSize(compact ? .small : .regular)
                 .accessibilityHint("Its code is merged or nothing more is needed: the work item goes to Done.")
@@ -471,7 +471,7 @@ private struct BoardCard: View {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 4) {
-                        Image(systemName: c.bug ? "ladybug" : "doc.text").foregroundStyle(c.bug ? Brand.needsYou : Brand.accent)
+                        Image(icon: c.bug ? "ladybug" : "doc.text").foregroundStyle(c.bug ? Brand.error : Brand.accent)
                             .accessibilityLabel(c.bug ? "Bug" : "")
                         Text(verbatim: "#\(c.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Spacer(minLength: 4)
@@ -492,7 +492,7 @@ private struct BoardCard: View {
                         Text(what).font(.footnote).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if let line = c.line, !line.isEmpty {
-                        Text(line).font(.footnote).foregroundStyle(needs ? Brand.needsYou : .secondary).lineLimit(3).multilineTextAlignment(.leading)
+                        Text(line).font(.footnote).foregroundStyle(needs ? Brand.attention : .secondary).lineLimit(3).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     let chips = c.queued || !(c.landing == nil && !c.unassigned && !c.continues && c.strategy == nil && c.helpers == 0)
@@ -533,7 +533,7 @@ private struct BoardCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(needs ? Brand.needsYou : Color.secondary.opacity(0.25), lineWidth: needs ? 2 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(needs ? Brand.attention : Color.secondary.opacity(0.25), lineWidth: needs ? 2 : 1))
     }
 }
 
@@ -552,7 +552,7 @@ private struct QueueButton: View {
             }
         } else {
             Button(action: action) {
-                Label(choice.title, systemImage: choice == .queueFirst ? "arrow.up.to.line" : "arrow.uturn.down")
+                Label(choice.title, icon: choice == .queueFirst ? "arrow.up.to.line" : "arrow.uturn.down")
                     .font(.footnote.weight(.medium))
             }
             .buttonStyle(.borderless)
@@ -589,7 +589,7 @@ private func laneColor(_ id: String) -> Color {
     switch id {
     case "upNext": return Brand.accent
     case "working": return Brand.running
-    case FactoryBoard.needsYouLane: return Brand.needsYou
+    case FactoryBoard.needsYouLane: return Brand.attention
     case "review": return .purple
     default: return Brand.done
     }
@@ -837,7 +837,7 @@ private struct WaitsCard: View {
                         .buttonStyle(.bordered)
                         .disabled(busy || lock != nil)
                 }
-                if let lock { Label(lock, systemImage: "hourglass").font(.footnote).foregroundStyle(Brand.waiting) }
+                if let lock { Label(lock, icon: "hourglass").font(.footnote).foregroundStyle(Brand.waiting) }
                 TextField("Your answer", text: $text, axis: .vertical)
                     .lineLimit(2...6)
                     .textFieldStyle(.roundedBorder)
@@ -855,8 +855,8 @@ private struct WaitsCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.5), lineWidth: 1))
+        .background(Brand.attention.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.attention.opacity(0.5), lineWidth: 1))
         .onChange(of: w.text) { text = "" }
     }
 }
@@ -886,8 +886,8 @@ private struct ReviewCard<Buttons: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.5), lineWidth: 1))
+        .background(Brand.attention.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.attention.opacity(0.5), lineWidth: 1))
     }
 }
 
@@ -921,7 +921,7 @@ private struct ReviewButtons: View {
                         .accessibilityAddTraits(asking ? .isSelected : [])
                     Button(FactoryReview.Decision.claude.title) { run(.claude) }
                     if let u = waits.pr?.url.flatMap(URL.init(string:)) {
-                        Button { openURL(u) } label: { Label("Open", systemImage: "arrow.up.right.square") }
+                        Button { openURL(u) } label: { Label("Open", icon: "arrow.up.right.square") }
                             .accessibilityLabel("Open pull request \(waits.pr.map { String($0.number) } ?? "")")
                     }
                     Button(FactoryReview.Decision.others.title) { run(.others) }

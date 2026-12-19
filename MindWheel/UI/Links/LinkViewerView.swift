@@ -23,7 +23,7 @@ struct ReplyLinksCard: View {
         switch ReplyPreviews.of(role: "assistant", text: text, previewsId: previewsId, titles: previewTitles) {
         case .slideshow(let id, let titles):
             card {
-                Label(ChatPreviews.heading(titles.count), systemImage: "rectangle.on.rectangle.angled")
+                Label(ChatPreviews.heading(titles.count), icon: "rectangle.on.rectangle.angled")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Brand.accent)
                 ForEach(Array(titles.enumerated()), id: \.offset) { _, t in
@@ -35,13 +35,13 @@ struct ReplyLinksCard: View {
             }
         case .links(let links, let files, _):
             card {
-                Label(heading(links: links.count, files: files.count), systemImage: "rectangle.on.rectangle.angled")
+                Label(heading(links: links.count, files: files.count), icon: "rectangle.on.rectangle.angled")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(links.isEmpty ? Color.secondary : Brand.accent)
                 ForEach(Array(links.enumerated()), id: \.offset) { i, l in
                     Button { open(links, i) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: LinkSlides.symbol(l.kind))
+                            Image(icon: LinkSlides.symbol(l.kind))
                             Text(l.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
@@ -54,7 +54,7 @@ struct ReplyLinksCard: View {
                 }
                 ForEach(Array(files.enumerated()), id: \.offset) { _, f in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "desktopcomputer")
+                        Image(icon: "desktopcomputer")
                         Text((f.title.flatMap { $0 != f.name ? "\($0) · " : nil } ?? "") + "On the Mac: \(f.name)")
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -108,7 +108,7 @@ struct PreviewsButton: View {
         Button {
             navigate(.web(title: "Options", url: PreviewURL.make(delivery: previews.id).absoluteString, preview: true))
         } label: {
-            Label(previews.heading, systemImage: "rectangle.on.rectangle.angled")
+            Label(previews.heading, icon: "rectangle.on.rectangle.angled")
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -257,30 +257,30 @@ struct LinkSlides: View {
     private func bar(_ link: ReplyLink) -> some View {
         VStack(spacing: 2) {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: Self.symbol(link.kind)).foregroundStyle(Brand.accent)
+                Image(icon: Self.symbol(link.kind)).foregroundStyle(Brand.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(link.title).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     if let site = ReplyLinks.site(link.url) { Text(site).font(.caption).foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.2), value: link)
-                Button { LinkOpener.openOutside(link.url, app) } label: { Image(systemName: "safari") }
+                Button { LinkOpener.openOutside(link.url, app) } label: { Image(icon: "safari") }
                     .accessibilityLabel("Open in Safari")
                 Menu {
-                    Button { LinkOpener.openOutside(link.url, app) } label: { Label("Open in Safari", systemImage: "safari") }
+                    Button { LinkOpener.openOutside(link.url, app) } label: { Label("Open in Safari", icon: "safari") }
                     Button {
                         UIPasteboard.general.string = link.url
-                    } label: { Label("Copy link", systemImage: "doc.on.doc") }
-                } label: { Image(systemName: "ellipsis.circle") }
+                    } label: { Label("Copy link", icon: "doc.on.doc") }
+                } label: { Image(icon: "ellipsis.circle") }
                 .accessibilityLabel("More")
             }
             if links.count > 1 {
                 HStack(spacing: 16) {
-                    Button { withAnimation { page -= 1 } } label: { Image(systemName: "chevron.left") }
+                    Button { withAnimation { page -= 1 } } label: { Image(icon: "chevron.left") }
                         .disabled(page <= 0)
                         .accessibilityLabel("Previous")
                     Text(verbatim: "\(page + 1)/\(links.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                    Button { withAnimation { page += 1 } } label: { Image(systemName: "chevron.right") }
+                    Button { withAnimation { page += 1 } } label: { Image(icon: "chevron.right") }
                         .disabled(page >= links.count - 1)
                         .accessibilityLabel("Next")
                 }

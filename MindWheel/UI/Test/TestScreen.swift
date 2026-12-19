@@ -274,7 +274,7 @@ private struct BuildFromPicker: View {
                         }
                         Spacer(minLength: 4)
                         if loading { ProgressView().controlSize(.small) }
-                        Image(systemName: "chevron.up.chevron.down").foregroundStyle(.secondary)
+                        Image(icon: "chevron.up.chevron.down").foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -283,7 +283,7 @@ private struct BuildFromPicker: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 if let error {
                     VStack(alignment: .leading, spacing: 4) {
-                        Label("Couldn't list the sessions' versions. \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou)
+                        Label("Couldn't list the sessions' versions. \(error)", icon: "exclamationmark.triangle").foregroundStyle(Brand.error)
                         Button("Try again", action: retry).buttonStyle(.bordered)
                     }
                     .font(.footnote)
@@ -295,7 +295,7 @@ private struct BuildFromPicker: View {
 
     @ViewBuilder
     private func item(_ label: String, _ full: String?, _ selected: Bool) -> some View {
-        if selected { Label(label, systemImage: "checkmark") } else { Text(label) }
+        if selected { Label(label, icon: "checkmark") } else { Text(label) }
         if let full { Text(full) }
     }
 }
@@ -351,7 +351,7 @@ private struct TargetBuildCard: View {
             if !p.steps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) { ForEach(Array(p.steps.enumerated()), id: \.offset) { StepRow(step: $0.element) } }
             }
-            if let note = p.note { Label(note, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(Brand.needsYou) }
+            if let note = p.note { Label(note, icon: "exclamationmark.circle").font(.subheadline).foregroundStyle(Brand.error) }
             if let d = p.diagnosis {
                 if let detail = d.detail { Text(detail).font(.subheadline) }
                 if let m = latest?.message, !m.isEmpty, m != d.title, !(d.detail?.contains(m) ?? false) {
@@ -362,7 +362,7 @@ private struct TargetBuildCard: View {
                 Text(target.unavailable != nil ? blocked : "\(blocked). Finish its set-up on \(mac).").font(.subheadline)
             }
             if let buildsLine, !p.isBuilding, blocked == nil {
-                Label(buildsLine, systemImage: "hammer")
+                Label(buildsLine, icon: "hammer")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(locked ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -419,9 +419,9 @@ private struct TargetBuildCard: View {
     private func installButton(_ d: Delivery, again: Bool) -> some View {
         switch d.action {
         case .installLink(let u):
-            Button { openURL(u) } label: { Label(again ? "Try again" : "Install", systemImage: "arrow.down.app") }.buttonStyle(.borderedProminent)
+            Button { openURL(u) } label: { Label(again ? "Try again" : "Install", icon: "arrow.down.app") }.buttonStyle(.borderedProminent)
         case .testFlight(let u):
-            Button { openURL(u) } label: { Label("Open TestFlight", systemImage: "airplane") }.buttonStyle(.borderedProminent)
+            Button { openURL(u) } label: { Label("Open TestFlight", icon: "airplane") }.buttonStyle(.borderedProminent)
         default:
             DeliveryButtons(delivery: d)
         }
@@ -435,17 +435,17 @@ private struct StepRow: View {
         HStack(alignment: .top, spacing: 10) {
             Group {
                 switch step.state {
-                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.done).accessibilityLabel("Done")
+                case .done: Image(icon: "checkmark.circle.fill").foregroundStyle(Brand.done).accessibilityLabel("Done")
                 case .active: ProgressView().controlSize(.small)
-                case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(Brand.needsYou).accessibilityLabel("Didn't work")
-                case .todo: Image(systemName: "circle").foregroundStyle(.tertiary).accessibilityLabel("Not yet")
+                case .failed: Image(icon: "exclamationmark.circle").foregroundStyle(Brand.error).accessibilityLabel("Didn't work")
+                case .todo: Image(icon: "circle").foregroundStyle(.tertiary).accessibilityLabel("Not yet")
                 }
             }
             .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title).foregroundStyle(step.state == .todo ? .secondary : .primary)
                 if let d = step.detail {
-                    Text(d).font(.subheadline).foregroundStyle(step.state == .failed ? Brand.needsYou : .secondary)
+                    Text(d).font(.subheadline).foregroundStyle(step.state == .failed ? Brand.error : .secondary)
                         .textSelection(.enabled)
                 }
             }
@@ -549,9 +549,9 @@ private struct RepairResult: View {
         if repair.running {
             ProgressView().progressViewStyle(.linear)
         } else if let t = repair.text {
-            Label(t, systemImage: repair.error ? "exclamationmark.circle" : "checkmark.circle")
+            Label(t, icon: repair.error ? "exclamationmark.circle" : "checkmark.circle")
                 .font(.subheadline)
-                .foregroundStyle(repair.error ? Brand.needsYou : Brand.done)
+                .foregroundStyle(repair.error ? Brand.error : Brand.done)
         }
     }
 }
@@ -639,7 +639,7 @@ private struct EarlierBuildRow: View {
                 if let from { Chip(text: from) }
                 if let f = d.fix { Chip(text: BuildProgress.fixWords(f)) }
             }
-            if d.hasFailed, let why = d.diagnosis?.title ?? d.message { Text(why).font(.footnote).foregroundStyle(Brand.needsYou) }
+            if d.hasFailed, let why = d.diagnosis?.title ?? d.message { Text(why).font(.footnote).foregroundStyle(Brand.error) }
             ButtonRow {
                 if !d.isBuilding && !d.hasFailed { DeliveryButtons(delivery: d) }
                 if d.hasLog && !d.isBuilding { Button("Show log") { navigate(.buildLog(delivery: d.id, title: d.title)) }.buttonStyle(.borderless) }
@@ -701,8 +701,8 @@ private struct SetupTargetRow: View {
             ForEach(Array(target.objects("checklist").enumerated()), id: \.offset) { _, c in
                 let status = c.string("status")
                 VStack(alignment: .leading, spacing: 2) {
-                    Label(c.string("title") ?? "", systemImage: status == "ok" ? "checkmark.circle" : status == "missing" ? "xmark.circle" : "questionmark.circle")
-                        .foregroundStyle(status == "ok" ? Brand.done : status == "missing" ? Brand.needsYou : .secondary)
+                    Label(c.string("title") ?? "", icon: status == "ok" ? "checkmark.circle" : status == "missing" ? "xmark.circle" : "questionmark.circle")
+                        .foregroundStyle(status == "ok" ? Brand.done : status == "missing" ? Brand.error : .secondary)
                     if status != "ok", let help = c.string("help") { Text(help).font(.footnote).foregroundStyle(.secondary) }
                 }
                 .font(.subheadline)

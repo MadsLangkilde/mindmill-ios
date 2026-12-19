@@ -6,13 +6,16 @@ import SwiftUI
 /// tiny coral count in its corner, so nothing is missed just because it sits in the other mode, and tapping never
 /// changes the switch's size.
 struct ModeSwitch: View {
-    static let segment: CGFloat = 84
+    static let segment: CGFloat = 78
+    /// Narrower on the smallest screens, so the bar's buttons keep their room.
+    static func segment(_ width: CGFloat) -> CGFloat { width > 0 && width < 370 ? 66 : segment }
     static let height: CGFloat = 46
 
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     @Environment(\.switchMode) private var switchMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.screenWidth) private var screenWidth
     @Namespace private var ns
 
     var body: some View {
@@ -27,7 +30,7 @@ struct ModeSwitch: View {
                     Text(m.title).font(Typeface.heading(16, relativeTo: .subheadline)).tracking(-0.1).lineLimit(1)
                         .minimumScaleFactor(0.7)
                     .foregroundStyle(on ? Color.white : .secondary)
-                    .frame(width: Self.segment, height: Self.height - 6)
+                    .frame(width: Self.segment(screenWidth), height: Self.height - 6)
                     .overlay(alignment: .topTrailing) {
                         if n > 0 { AttentionBadge(count: n).scaleEffect(0.85).offset(x: -4, y: 1) }
                     }
@@ -47,7 +50,7 @@ struct ModeSwitch: View {
             }
         }
         .padding(3)
-        .frame(width: Self.segment * 2 + 6, height: Self.height)
+        .frame(width: Self.segment(screenWidth) * 2 + 6, height: Self.height)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay { Capsule().strokeBorder(LinearGradient(colors: [Brand.accent(mode).opacity(0.4), Brand.hairline], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.8), value: mode)

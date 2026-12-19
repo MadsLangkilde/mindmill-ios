@@ -14,7 +14,7 @@ struct QuestionAnswerCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: "questionmark.bubble").font(.caption.weight(.semibold)).foregroundStyle(Brand.needsYou)
+            Label(title, icon: "questionmark.bubble").font(.caption.weight(.semibold)).foregroundStyle(Brand.attention)
             FoldedQuestion(text: text).font(.subheadline)
             if !options.isEmpty {
                 FlowLayout {
@@ -34,7 +34,7 @@ struct QuestionAnswerCard: View {
                     .focused($typing)
                     .submitLabel(.send)
                     .onSubmit(sendOwn)
-                Button(action: sendOwn) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                Button(action: sendOwn) { Image(icon: "arrow.up.circle.fill").font(.title2) }
                     .disabled(own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("Send your answer")
             }
@@ -42,8 +42,8 @@ struct QuestionAnswerCard: View {
         .disabled(!enabled)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Brand.needsYou.opacity(0.3), lineWidth: 1))
+        .background(Brand.attention.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Brand.attention.opacity(0.3), lineWidth: 1))
     }
 
     private func sendOwn() {
@@ -72,11 +72,11 @@ struct TrackerAskCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 8) {
-                Image(systemName: "rectangle.3.group").font(.subheadline).foregroundStyle(fill)
+                Image(icon: "rectangle.3.group").font(.subheadline).foregroundStyle(fill)
                 Text(ask.header).font(Typeface.heading(15, relativeTo: .subheadline))
                 Spacer(minLength: 4)
                 Button { send(nil, dismiss: true) } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Image(icon: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -131,7 +131,7 @@ struct TrackerAskCard: View {
                         Text("Remember:").font(.caption).foregroundStyle(.secondary).padding(.vertical, 5)
                         ForEach(Array(ask.rememberChoices.enumerated()), id: \.offset) { i, t in
                             Button { choice = i } label: {
-                                Label(t, systemImage: choice == i ? "checkmark.circle.fill" : "circle")
+                                Label(t, icon: choice == i ? "checkmark.circle.fill" : "circle")
                                     .font(.caption)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)

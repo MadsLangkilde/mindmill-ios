@@ -103,6 +103,9 @@ struct MainView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var navigator: Navigator
     @State private var built: Set<Mode>
+    @State private var opened: Set<String> = []
+    @State private var keyboard = KeyboardWatch()
+    @State private var width: CGFloat = 0
 
     init(mode: Mode) {
         _navigator = State(initialValue: Navigator(mode: mode))
@@ -131,6 +134,8 @@ struct MainView: View {
             .animation(.easeInOut(duration: 0.3), value: app.overlay.shown)
             ConnectionOverlay().zIndex(2)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .environment(\.screenWidth, width)
         .sheet(isPresented: Binding(get: { app.showingMacPicker }, set: { app.showingMacPicker = $0 })) {
             NavigationStack { MacChooser() }.tint(Brand.accent(mode))
         }
@@ -173,25 +178,37 @@ struct MainView: View {
         }
     }
 
-    /// Mode `m`'s tab bar and stacks, as that mode left them.
+    /// Mode `m`'s tab bar and stacks, as that mode left them. Each tab keeps its stack once opened; the one not shown
+    /// is hidden, not rebuilt. The bar floats over the content as glass and steps aside for the keyboard.
     private func tabs(_ m: Mode) -> some View {
         let bar = app.bar(m)
         let badges = TabBadges.badges(m, sections: app.structure.sections(m), bar: bar, extras: app.badgeExtras(m))
-        return TabView(selection: Binding(get: { navigator.state.tab(in: m) }, set: { id in if m == mode { select(id, in: bar) } })) {
+        let current = navigator.state.tab(in: m)
+        return ZStack {
             ForEach(bar) { place in
-                Tab(value: place.id) {
+                let shown = place.id == current
+                if shown || opened.contains(m.rawValue + "#" + place.id) {
                     stack(place, in: m)
-                } label: {
-                    Label { Text(place.tabTitle) } icon: {
-                        Image(systemName: place.symbol).environment(\.symbolVariants, navigator.state.tab(in: m) == place.id ? .fill : .none)
-                    }
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                        .accessibilityHidden(!shown)
+                        .zIndex(shown ? 1 : 0)
                 }
-                .badge(badges[place.id] ?? 0)
-                .accessibilityLabel(place.title)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .environment(\.tabBarSpace, keyboard.shown ? 0 : GlassTabBar.space)
+        .overlay(alignment: .bottom) {
+            if !keyboard.shown {
+                GlassTabBar(places: bar, selected: current, badges: badges, accent: Brand.accent(m)) { id in
+                    if m == mode { select(id, in: bar) }
+                }
+                .transition(.opacity)
+            }
+        }
+        .onAppear { opened.insert(m.rawValue + "#" + current) }
+        .onChange(of: current) { _, t in opened.insert(m.rawValue + "#" + t) }
         .tint(Brand.accent(m))
+        .accentColor(Brand.accent(m))
         .environment(\.modeFill, Brand.fill(m))
     }
 
@@ -234,6 +251,7 @@ struct RouteView: View {
     var replace: (Route) -> Void = { _ in }
 
     @Environment(\.treeMode) private var treeMode
+    @Environment(\.tabBarSpace) private var tabBarSpace
     private var mode: Mode { treeMode ?? navigator.state.mode }
 
     var body: some View {
@@ -242,6 +260,7 @@ struct RouteView: View {
             .scrollContentBackground(.hidden)
             .background(ModeBackdrop(mode: mode))
             .fadingEdges()
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarSpace).allowsHitTesting(false) }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ConnectionBanner()
@@ -257,7 +276,7 @@ struct RouteView: View {
                     ToolbarItem(placement: .principal) { ModeSwitch() }
                     if tab == PhoneTab.sessions.rawValue {
                         ToolbarItem(placement: .topBarTrailing) {
-                            Button { go(.newSession(space: mode.rawValue, ask: false)) } label: { Image(systemName: "plus") }
+                            Button { go(.newSession(space: mode.rawValue, ask: false)) } label: { Image(icon: "plus") }
                                 .accessibilityLabel("New \(mode.title) session")
                         }
                     }
@@ -265,12 +284,12 @@ struct RouteView: View {
                         Button {
                             app.askHandoff = .voice
                             go(.newSession(space: mode.rawValue))
-                        } label: { Image(systemName: "mic") }
+                        } label: { Image(icon: "mic") }
                         .accessibilityLabel("Ask MindWheel by voice")
                     }
                 } else {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { navigator.back() } label: { Image(systemName: "chevron.backward").fontWeight(.semibold) }
+                        Button { navigator.back() } label: { Image(icon: "chevron.backward").fontWeight(.semibold) }
                             .accessibilityLabel("Back")
                     }
                 }
@@ -306,6 +325,14 @@ private struct EndLiveWhenLeft: ViewModifier {
     }
 }
 
+private struct ScreenWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private struct TabBarSpaceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
 private struct NavigateKey: EnvironmentKey {
     static let defaultValue: (Route) -> Void = { _ in }
 }
@@ -315,6 +342,18 @@ private struct ReplaceKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// The app's width, for the few things that change on the smallest screens.
+    var screenWidth: CGFloat {
+        get { self[ScreenWidthKey.self] }
+        set { self[ScreenWidthKey.self] = newValue }
+    }
+
+    /// The room the floating tab bar takes at the bottom: screens keep their content clear of it, and scroll under it.
+    var tabBarSpace: CGFloat {
+        get { self[TabBarSpaceKey.self] }
+        set { self[TabBarSpaceKey.self] = newValue }
+    }
+
     /// Opens a screen on top of the current place's stack.
     var navigate: (Route) -> Void {
         get { self[NavigateKey.self] }
@@ -336,7 +375,7 @@ struct LimitBanner: View {
         if let u = app.usage, u.limited {
             let b = u.banner() ?? (heading: "\(u.brain)'s limit is reached", text: "")
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "hourglass").foregroundStyle(Brand.waiting)
+                Image(icon: "hourglass").foregroundStyle(Brand.waiting)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(b.heading).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     if !b.text.isEmpty { Text(b.text).font(.subheadline) }
@@ -362,7 +401,7 @@ struct LimitLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "hourglass").foregroundStyle(Brand.waiting)
+            Image(icon: "hourglass").foregroundStyle(Brand.waiting)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

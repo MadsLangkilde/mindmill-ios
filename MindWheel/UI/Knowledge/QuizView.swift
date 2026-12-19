@@ -47,8 +47,8 @@ struct QuizView: View {
             Button { navigate(.facts(section: "facts", proposed: false)) } label: { Text("See the facts") }.buttonStyle(.bordered)
         }
         if let problem {
-            Label(problem, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(Brand.needsYou)
+            Label(problem, icon: "exclamationmark.triangle")
+                .foregroundStyle(Brand.error)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -60,7 +60,7 @@ struct QuizView: View {
         if r.revealed {
             VStack(alignment: .leading, spacing: 8) {
                 Text(q.answer).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                Button { navigate(.entry(id: q.fact)) } label: { Label("Open the fact", systemImage: "book.closed") }
+                Button { navigate(.entry(id: q.fact)) } label: { Label("Open the fact", icon: "book.closed") }
                     .font(.subheadline)
                     .buttonStyle(.borderless)
             }
@@ -68,10 +68,10 @@ struct QuizView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Brand.card, in: RoundedRectangle(cornerRadius: 12))
             FlowLayout(spacing: 10) {
-                Button { answer(true) } label: { Label("I knew it", systemImage: "checkmark") }
+                Button { answer(true) } label: { Label("I knew it", icon: "checkmark") }
                     .buttonStyle(.borderedProminent)
                     .tint(Brand.done)
-                Button { answer(false) } label: { Label("I didn't", systemImage: "xmark") }
+                Button { answer(false) } label: { Label("I didn't", icon: "xmark") }
                     .buttonStyle(.bordered)
             }
         } else {

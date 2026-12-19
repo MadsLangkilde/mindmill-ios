@@ -69,7 +69,7 @@ struct MacMeetingView: View {
     @ViewBuilder private func liveSections(_ m: MacMeetingStatus) -> some View {
         Section {
             Text(m.summaryLine())
-                .foregroundStyle(m.isLive ? Brand.needsYou : .primary)
+                .foregroundStyle(m.isLive ? Brand.error : .primary)
             if busy { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
             if m.isLive {
                 TextField("Add a note", text: $note, axis: .vertical)
@@ -77,18 +77,18 @@ struct MacMeetingView: View {
                 ButtonRow {
                     Button {
                         act("meeting.mac.note", jsonOf(("text", note.trimmingCharacters(in: .whitespacesAndNewlines)), ("meeting", m.meeting))) { note = "" }
-                    } label: { Label("Add note", systemImage: "square.and.pencil") }
+                    } label: { Label("Add note", icon: "square.and.pencil") }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button {
                         act("meeting.mac.transcribe", jsonOf(("on", !m.transcribing), ("meeting", m.meeting)))
                     } label: {
-                        Label(m.transcribing ? "Pause transcription" : "Transcribe", systemImage: m.transcribing ? "pause" : "waveform")
+                        Label(m.transcribing ? "Pause transcription" : "Transcribe", icon: m.transcribing ? "pause" : "waveform")
                     }
                     .disabled(busy)
                     Button(role: .destructive) {
                         act("meeting.mac.stop", jsonOf(("meeting", m.meeting)))
-                    } label: { Label("Stop", systemImage: "stop.fill") }
+                    } label: { Label("Stop", icon: "stop.fill") }
                     .disabled(busy)
                 }
             }
@@ -96,13 +96,13 @@ struct MacMeetingView: View {
                 Text("The Mac's suggestions are ready. Accept, edit or reject each; only what you accept is filed.")
                     .font(.subheadline)
                 ButtonRow {
-                    Button { navigate(.meetingDetail(id: m.meeting, title: m.title)) } label: { Label("Review", systemImage: "checklist") }
+                    Button { navigate(.meetingDetail(id: m.meeting, title: m.title)) } label: { Label("Review", icon: "checklist") }
                         .buttonStyle(.borderedProminent)
                 }
             }
             ButtonRow {
-                Button { navigate(.meetingDetail(id: m.meeting, title: m.title)) } label: { Label("Notes and transcript", systemImage: "doc.text") }
-                Button { act("app.show", jsonOf(("screen", "meeting"), ("id", m.meeting))) } label: { Label("Show on the Mac", systemImage: "macwindow") }
+                Button { navigate(.meetingDetail(id: m.meeting, title: m.title)) } label: { Label("Notes and transcript", icon: "doc.text") }
+                Button { act("app.show", jsonOf(("screen", "meeting"), ("id", m.meeting))) } label: { Label("Show on the Mac", icon: "macwindow") }
             }
         } header: {
             Text(m.title)
@@ -180,11 +180,11 @@ struct MacMeetingView: View {
             ButtonRow {
                 if ev.canStart {
                     Button { act("meeting.mac.start", jsonOf(("event", ev.id), ("transcribe", transcribe))) } label: {
-                        Label("Start on Mac", systemImage: "play.fill")
+                        Label("Start on Mac", icon: "play.fill")
                     }
                     .disabled(busy)
                 }
-                Button { navigate(.meetingDetail(id: ev.id, title: ev.title)) } label: { Label("Notes", systemImage: "doc.text") }
+                Button { navigate(.meetingDetail(id: ev.id, title: ev.title)) } label: { Label("Notes", icon: "doc.text") }
             }
             .padding(.top, 2)
         }

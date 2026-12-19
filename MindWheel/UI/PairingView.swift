@@ -57,7 +57,7 @@ struct PairingView: View {
             if !embedded {
                 Section {
                     Text("Pair with your Mac").font(.title2.bold())
-                    if let problem { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                    if let problem { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
                 }
                 OtherMacsSection()
             }
@@ -123,8 +123,8 @@ struct PairingView: View {
             Text("3. Scan the QR code it shows.")
         }
         Section {
-            if let scanProblem { Label(scanProblem, systemImage: "exclamationmark.circle").foregroundStyle(Brand.needsYou) }
-            Button { scanAgain() } label: { Label("Scan the QR code", systemImage: "qrcode.viewfinder") }
+            if let scanProblem { Label(scanProblem, icon: "exclamationmark.circle").foregroundStyle(Brand.error) }
+            Button { scanAgain() } label: { Label("Scan the QR code", icon: "qrcode.viewfinder") }
                 .disabled(!scannerAvailable)
             if !scannerAvailable {
                 Text("This device can't scan codes. Use the Mac's name or paste the invite instead.").font(.footnote).foregroundStyle(.secondary)
@@ -145,7 +145,7 @@ struct PairingView: View {
                 .lineLimit(2...5)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            if let scanProblem { Text(scanProblem).font(.footnote).foregroundStyle(Brand.needsYou) }
+            if let scanProblem { Text(scanProblem).font(.footnote).foregroundStyle(Brand.error) }
             ButtonRow {
                 Button("Paste") { if let s = UIPasteboard.general.string { pasted = s } }
                 Button("Use this invite") { if !accept(pasted) { scanProblem = "That isn't a MindWheel invite. It starts with kb://pair?" } }
@@ -179,7 +179,7 @@ struct PairingView: View {
         if let p = failure {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(p.title).font(.headline).foregroundStyle(Brand.needsYou)
+                    Text(p.title).font(.headline).foregroundStyle(Brand.error)
                     Text(p.text).fixedSize(horizontal: false, vertical: true)
                     ForEach(p.tips, id: \.self) { Text("• \($0)").font(.footnote).foregroundStyle(.secondary) }
                     ButtonRow {
@@ -340,7 +340,7 @@ struct FindMacsSection: View {
         let subtitle = [l.owner.trimmingCharacters(in: .whitespaces).isEmpty ? nil : "\(l.owner)'s MindWheel",
                         l.pairsWithoutCode ? "pairs without a code" : n.offering ? "showing its pairing code" : nil].compactMap { $0 }
         return HStack(spacing: 12) {
-            Image(systemName: "laptopcomputer").foregroundStyle(Brand.teal)
+            Image(icon: "laptopcomputer").foregroundStyle(Brand.teal)
             VStack(alignment: .leading, spacing: 2) {
                 Text(l.name).foregroundStyle(.primary)
                 if !subtitle.isEmpty { Text(subtitle.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
@@ -375,7 +375,7 @@ struct FindByName: View {
                 .keyboardType(.URL)
                 .disabled(busy)
                 .onChange(of: text) { _, _ in problem = nil }
-            if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.needsYou).fixedSize(horizontal: false, vertical: true) }
+            if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.error).fixedSize(horizontal: false, vertical: true) }
             ButtonRow {
                 Button(busy ? "Looking…" : button, action: find)
                     .buttonStyle(.borderedProminent)
@@ -413,7 +413,7 @@ private struct OtherMacsSection: View {
                 Section("Or use another Mac") {
                     ForEach(others) { mac in
                         VStack(alignment: .leading, spacing: 6) {
-                            Label(mac.macName, systemImage: "laptopcomputer")
+                            Label(mac.macName, icon: "laptopcomputer")
                             if let h = mac.lastHost { Text(verbatim: "Last reached at \(h)").font(.caption).foregroundStyle(.secondary) }
                             ButtonRow { Button("Switch to \(mac.macName)") { app.switchMac(mac.fingerprint) } }
                         }

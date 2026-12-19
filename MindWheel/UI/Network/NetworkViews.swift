@@ -61,7 +61,7 @@ struct NearbyMindWheelsSection: View {
         let st = app.guests.connection(id: l.id)?.state
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                Image(icon: "desktopcomputer").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(mac?.macName ?? l.name).font(.body.weight(.medium))
                     Text(subtitle(n, st)).font(.footnote).foregroundStyle(.secondary)
@@ -182,7 +182,7 @@ struct OtherMindWheelsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onChange(of: link) { _, _ in problem = nil }
-                if let problem { Text(problem).foregroundStyle(Brand.needsYou).font(.footnote) }
+                if let problem { Text(problem).foregroundStyle(Brand.error).font(.footnote) }
                 ButtonRow {
                     Button("Connect") {
                         if let l = guests.openInvite(link) { navigate(.guestMindWheel(id: l.id)) } else {
@@ -221,7 +221,7 @@ struct OtherMindWheelsView: View {
             navigate(.guestMindWheel(id: l.id))
         } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                Image(icon: "desktopcomputer").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l.name).font(.body.weight(.medium)).foregroundStyle(.primary)
                     Text([l.owner.isEmpty ? nil : l.owner, status].compactMap { $0 }.joined(separator: " · "))
@@ -298,7 +298,7 @@ struct GuestMindWheelView: View {
                     ForEach(c.factories) { f in
                         Button { navigate(.guestFactory(mindwheel: id, factory: f.id, name: f.name)) } label: {
                             HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "gearshape.2").foregroundStyle(.secondary)
+                                Image(icon: "gearshape.2").foregroundStyle(.secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(f.name).font(.body.weight(.medium)).foregroundStyle(.primary)
                                     Text("\(f.statusTitle) · you: \(f.role)").font(.footnote).foregroundStyle(.secondary)
@@ -368,7 +368,7 @@ struct GuestFactoryView: View {
                         .foregroundStyle(.secondary)
                     StatusChip(text: f.statusTitle, status: f.running ? .running : .idle)
                     if f.may(.control) { controls(c, f) }
-                    if let problem { Text(problem).foregroundStyle(Brand.needsYou).font(.footnote) }
+                    if let problem { Text(problem).foregroundStyle(Brand.error).font(.footnote) }
                 }
                 .padding(.vertical, 4)
             }
@@ -449,14 +449,14 @@ struct GuestFactoryView: View {
     private func cardRow(_ card: SharedBoard.Card) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: card.bug ? "ladybug" : "doc.text").foregroundStyle(card.bug ? Brand.needsYou : Brand.accent).imageScale(.small)
+                Image(icon: card.bug ? "ladybug" : "doc.text").foregroundStyle(card.bug ? Brand.error : Brand.accent).imageScale(.small)
                 Text(verbatim: "#\(card.workItem)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 if card.busy { StatusChip(text: "Working", status: .running) }
             }
             Text(card.title).font(.body.weight(.medium))
             if let line = card.line {
-                Text(line).font(.footnote).foregroundStyle(card.needsYou ? Brand.needsYou : .secondary)
+                Text(line).font(.footnote).foregroundStyle(card.needsYou ? Brand.attention : .secondary)
             }
             if let landing = card.landing { FlowLayout { Chip(text: landing) } }
         }
@@ -548,7 +548,7 @@ struct NetworkView: View {
         let line = [p.email, p.connected.isEmpty ? p.devices.joined(separator: ", ") : "connected from \(p.connected.joined(separator: ", "))", state]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
+            Image(icon: "person.crop.circle").foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.name.isEmpty ? "Unnamed" : p.name).font(.body.weight(.medium))
                 if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
@@ -560,7 +560,7 @@ struct NetworkView: View {
                 Button("Block") { act("network.person", jsonOf(("id", p.id), ("status", "blocked")), reload) }
                 Button("Forget", role: .destructive) { act("network.person", jsonOf(("id", p.id), ("forget", true)), reload) }
             } label: {
-                Image(systemName: "gearshape").padding(6)
+                Image(icon: "gearshape").padding(6)
             }
             .accessibilityLabel("Change \(p.name)")
         }
@@ -634,7 +634,7 @@ struct FactorySharingView: View {
                 ForEach(found.filter { f in !s.rules.contains { $0.who == f.who } }, id: \.self) { f in
                     Button { add(f.who) } label: {
                         HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
+                            Image(icon: "person.crop.circle").foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(f.name.isEmpty ? f.email : f.name).foregroundStyle(.primary)
                                 if !f.email.isEmpty { Text(f.email).font(.footnote).foregroundStyle(.secondary) }
@@ -651,7 +651,7 @@ struct FactorySharingView: View {
                 }
             }
             Section {
-                if let problem { Text(problem).foregroundStyle(Brand.needsYou) }
+                if let problem { Text(problem).foregroundStyle(Brand.error) }
                 ButtonRow {
                     Button { Task { await save() } } label: {
                         if saving { ProgressView() } else { Text("Save") }
@@ -665,7 +665,7 @@ struct FactorySharingView: View {
 
     private func choice(_ title: String, _ on: Bool, _ pick: @escaping () -> Void) -> some View {
         Button(action: pick) {
-            Label(title, systemImage: on ? "checkmark.circle.fill" : "circle")
+            Label(title, icon: on ? "checkmark.circle.fill" : "circle")
         }
         .buttonStyle(.bordered)
         .tint(on ? Brand.accent : .secondary)

@@ -88,8 +88,8 @@ private struct FactGraphCanvas: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             FlowLayout(spacing: 8) {
-                Button { zoom(1 / 1.4) } label: { Image(systemName: "minus.magnifyingglass") }.accessibilityLabel("Zoom out")
-                Button { zoom(1.4) } label: { Image(systemName: "plus.magnifyingglass") }.accessibilityLabel("Zoom in")
+                Button { zoom(1 / 1.4) } label: { Image(icon: "minus.magnifyingglass") }.accessibilityLabel("Zoom out")
+                Button { zoom(1.4) } label: { Image(icon: "plus.magnifyingglass") }.accessibilityLabel("Zoom in")
                 Button("Fit") { withAnimation { scale = 1; baseScale = 1; offset = .zero; baseOffset = .zero } }
                 if center != nil { Button("Every fact") { navigate(.factGraph(id: nil)) } }
             }

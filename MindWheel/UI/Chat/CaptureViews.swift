@@ -11,7 +11,7 @@ struct CaptureButton: View {
     var body: some View {
         Button { open = true } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Label("Open and share with MindWheel", systemImage: "globe")
+                Label("Open and share with MindWheel", icon: "globe")
                     .font(.subheadline.weight(.medium))
                 Text(verbatim: url)
                     .font(.caption2)
@@ -69,9 +69,9 @@ struct CaptureScreen: View {
                 ZoomingWebPage(url: url, html: nil, attempt: $attempt, keepsSignIns: true, made: { [web] in web.view = $0 })
                 VStack(alignment: .leading, spacing: 8) {
                     if let failed {
-                        Label(failed, systemImage: "exclamationmark.triangle")
+                        Label(failed, icon: "exclamationmark.triangle")
                             .font(.footnote)
-                            .foregroundStyle(Brand.needsYou)
+                            .foregroundStyle(Brand.error)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("Sign in if the page asks. Share it when it shows what you want: MindWheel gets the text on the page.")
@@ -82,7 +82,7 @@ struct CaptureScreen: View {
                     Button(action: share) {
                         HStack(spacing: 8) {
                             if sharing { ProgressView().controlSize(.small) }
-                            Label(sharing ? "Sharing…" : "Share with MindWheel", systemImage: "square.and.arrow.up")
+                            Label(sharing ? "Sharing…" : "Share with MindWheel", icon: "square.and.arrow.up")
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -98,7 +98,7 @@ struct CaptureScreen: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { attempt += 1 } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Reload")
+                    Button { attempt += 1 } label: { Image(icon: "arrow.clockwise") }.accessibilityLabel("Reload")
                 }
             }
         }

@@ -169,23 +169,22 @@ final class TileVisualsTests: XCTestCase {
 
     func testOptionsRoundTripAndFallBack() {
         var o = TileOptions()
-        XCTAssertEqual(o.chart, .bars)
+        XCTAssertEqual(o.visual(.statistics, mode: .build), .bars)
         XCTAssertEqual(o.range, 14)
-        o.set(.statistics, "chart", "heatmap")
-        o.set(.statistics, "metric", "prsMerged")
-        o.set(.statistics, "second", "prsMerged")
-        o.set(.statistics, "range", "30")
+        o.set(.statistics, "visual", "heatmap")
+        o.set(.statistics, "metric", "prsMerged+prsMerged")
+        o.set(.statistics, "days", "30")
         o.set(.factories, "factory", "f;1=x")
         let back = TileOptions.parse(o.serialized)
         XCTAssertEqual(back, o)
-        XCTAssertEqual(back.chart, .heatmap)
+        XCTAssertEqual(back.visual(.statistics, mode: .build), .heatmap)
         XCTAssertEqual(back.metric, .prsMerged)
         XCTAssertNil(back.second)
         XCTAssertEqual(back.range, 30)
         XCTAssertEqual(back.factory, "f;1=x")
         o.set(.factories, "factory", nil)
         XCTAssertNil(o.factory)
-        XCTAssertEqual(TileOptions.parse("statistics.range=5;nonsense;x.y=z").range, 14)
+        XCTAssertEqual(TileOptions.parse("statistics.days=5;nonsense;x.y=z").range, 14)
     }
 
     // MARK: Helpers

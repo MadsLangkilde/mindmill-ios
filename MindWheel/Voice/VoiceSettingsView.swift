@@ -304,8 +304,8 @@ struct KeyCheckBox: View {
     let check: KeyCheck
 
     var body: some View {
-        let color = check.ok ? Brand.done : Brand.needsYou
-        Label(check.message, systemImage: check.ok ? "checkmark.circle" : "exclamationmark.circle")
+        let color = check.ok ? Brand.done : Brand.error
+        Label(check.message, icon: check.ok ? "checkmark.circle" : "exclamationmark.circle")
             .font(.subheadline)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)

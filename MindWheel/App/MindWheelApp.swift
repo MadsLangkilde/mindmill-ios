@@ -12,6 +12,7 @@ struct MindWheelApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .debugWidth()
                 .environment(app)
                 .tint(Brand.accent)
                 .onOpenURL { url in app.openURL(url) }

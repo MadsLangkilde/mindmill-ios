@@ -37,10 +37,10 @@ struct EntriesView: View {
                     }
                     if !isProposed {
                         ButtonRow {
-                            Button { navigate(.newEntry(section: section)) } label: { Label(section == "notes" ? "Write a note" : "New", systemImage: "plus") }
+                            Button { navigate(.newEntry(section: section)) } label: { Label(section == "notes" ? "Write a note" : "New", icon: "plus") }
                             if section == "facts" {
-                                Button { navigate(.factGraph(id: nil)) } label: { Label("Graph", systemImage: "point.3.connected.trianglepath.dotted") }
-                                Button { navigate(.quiz) } label: { Label("Quiz", systemImage: "questionmark.bubble") }
+                                Button { navigate(.factGraph(id: nil)) } label: { Label("Graph", icon: "point.3.connected.trianglepath.dotted") }
+                                Button { navigate(.quiz) } label: { Label("Quiz", icon: "questionmark.bubble") }
                             }
                             Button("Other sections") { navigate(.knowledge) }
                         }
@@ -186,12 +186,12 @@ private struct EntryDetail: View {
                 NoteActions(id: doc.id, title: heading, status: doc.fm("status").isEmpty ? nil : doc.fm("status"), changed: reload)
             }
             ButtonRow {
-                Button { startEditing() } label: { Label("Edit", systemImage: "pencil") }
+                Button { startEditing() } label: { Label("Edit", icon: "pencil") }
                 if doc.isFact {
-                    Button { navigate(.factGraph(id: doc.id)) } label: { Label("Graph", systemImage: "point.3.connected.trianglepath.dotted") }
+                    Button { navigate(.factGraph(id: doc.id)) } label: { Label("Graph", icon: "point.3.connected.trianglepath.dotted") }
                 }
                 Button { Task { await app.runAndReport("app.show", jsonOf(("screen", "entry"), ("id", doc.id))) } } label: {
-                    Label("Show on the Mac", systemImage: "macbook")
+                    Label("Show on the Mac", icon: "macbook")
                 }
             }
         }
@@ -220,9 +220,9 @@ private struct EntryDetail: View {
                         }
                 }
                 ButtonRow {
-                    Button { linking = true } label: { Label("Link a fact", systemImage: "link") }
+                    Button { linking = true } label: { Label("Link a fact", icon: "link") }
                     Button { Task { await app.runAndReport("fact.links.suggest", jsonOf(("id", doc.id))) } } label: {
-                        Label("Suggest links", systemImage: "sparkles")
+                        Label("Suggest links", icon: "sparkles")
                     }
                 }
             } header: {
@@ -348,7 +348,7 @@ struct NewEntryView: View {
             Section("Tags") { TagEditor(tags: $tags) }
             Section("Text") { TextField("Text", text: $text, axis: .vertical).lineLimit(6...30) }
             if let problem {
-                Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                Section { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
             }
             Section {
                 FlowLayout {

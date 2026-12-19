@@ -44,6 +44,24 @@ CHATS = {
            {"role": "assistant", "text": "Here's a first cut: **three steps** instead of five. Shall I write the PBIs?"},
            {"role": "user", "text": "Yes, but keep Apple Pay separate."},
            {"role": "assistant", "text": "Done. Two PBIs drafted. Do you want them in the current sprint?"}],
+    "p1": [{"role": "user", "text": "Why does checkout crash? Here's the log:\n<pasted-text lines=\"12\">\n"
+                                    "2026-12-18 09:14:02 CheckoutViewModel: start payment sheet\n"
+                                    "2026-12-18 09:14:02 PaymentSheet: presenting with 3 methods (card, apple-pay, invoice)\n"
+                                    "2026-12-18 09:14:03 CartStore: total recalculated 412.50 DKK\n"
+                                    "2026-12-18 09:14:03 PaymentSheet: method apple-pay selected\n"
+                                    "2026-12-18 09:14:04 ApplePayHandler: merchant session requested\n"
+                                    "2026-12-18 09:14:05 ApplePayHandler: merchant session ok\n"
+                                    "2026-12-18 09:14:07 ApplePayHandler: authorization returned token (412 bytes)\n"
+                                    "2026-12-18 09:14:07 OrderService: POST /orders\n"
+                                    "2026-12-18 09:14:08 OrderService: 201 Created order 88213\n"
+                                    "2026-12-18 09:14:08 CheckoutViewModel: dismissing sheet\n"
+                                    "2026-12-18 09:14:08 Fatal error: Unexpectedly found nil while unwrapping an Optional value in ReceiptView.swift:41\n"
+                                    "2026-12-18 09:14:08 Thread 1: EXC_BREAKPOINT (code=1, subcode=0x1a2b3c)\n"
+                                    "</pasted-text>\nIt only happens with Apple Pay."},
+           {"role": "assistant", "text": "The crash is the receipt reading the order before it is stored:\n\n"
+                                         "```text\nFatal error: Unexpectedly found nil while unwrapping an Optional value in ReceiptView.swift:41\n```\n\n"
+                                         "Make the receipt wait for the order:\n\n"
+                                         "```swift\nguard let order = store.order(id: orderId) else { return ProgressView(\"Loading the receipt…\") }\n```"}],
     "a1": [{"role": "user", "text": "What did we decide about login?"},
            {"role": "assistant", "text": "On 12 Nov you decided to keep passwordless login and add passkeys in Q1."}],
 }

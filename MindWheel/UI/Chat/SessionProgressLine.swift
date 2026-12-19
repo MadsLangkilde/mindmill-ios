@@ -21,7 +21,7 @@ struct SessionProgressLine: View {
                                 .foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                            Image(icon: open ? "chevron.up" : "chevron.down")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
@@ -75,7 +75,7 @@ struct SessionProgressLine: View {
             ForEach(Array(progress.steps.enumerated()), id: \.offset) { i, step in
                 let state = progress.state(of: i)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: state == .done ? "checkmark.circle.fill" : state == .current ? "circle.inset.filled" : "circle")
+                    Image(icon: state == .done ? "checkmark.circle.fill" : state == .current ? "circle.inset.filled" : "circle")
                         .font(.caption)
                         .foregroundStyle(state == .later ? Color.secondary : Brand.accent)
                     Text(step)

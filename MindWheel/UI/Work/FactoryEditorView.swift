@@ -62,7 +62,7 @@ private struct FactoryEditorForm: View {
                     if !macProblems.isEmpty { WorkProblems(title: "Before it can start:", problems: macProblems) }
                     let local = draft.localProblems(options.checkpoints)
                     if showLocal && !local.isEmpty { WorkProblems(problems: local) }
-                    if let saveError { Label(saveError, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                    if let saveError { Label(saveError, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
                     TextField("Name", text: Binding(get: { draft.name }, set: { draft = draft.withName($0) }))
                         .font(.headline)
                 }
@@ -76,7 +76,7 @@ private struct FactoryEditorForm: View {
                     ForEach(options.delivery) { o in
                         Button { draft = draft.withDelivery(o) } label: {
                             HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: o == current ? "largecircle.fill.circle" : "circle")
+                                Image(icon: o == current ? "largecircle.fill.circle" : "circle")
                                     .foregroundStyle(o == current ? Brand.accent : .secondary)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(o.title).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
@@ -111,8 +111,8 @@ private struct FactoryEditorForm: View {
                 }
                 if let id = draft.id, !duplicate {
                     Section {
-                        Button { navigate(.factoryEditor(id: id, duplicate: true)) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                        Button { navigate(.factoryEditor(id: id, duplicate: true)) } label: { Label("Duplicate", icon: "plus.square.on.square") }
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", icon: "trash") }
                     }
                 }
             }
@@ -143,7 +143,7 @@ private struct FactoryEditorForm: View {
         Section("Work it takes") {
             let scopes = options.scopes.isEmpty ? app.scopes.map { ($0.id, Scopes.label($0)) } : options.scopes.map { ($0.id, $0.title) }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Projects").font(.subheadline).foregroundStyle(showLocal && draft.scopes.isEmpty ? Brand.needsYou : .secondary)
+                Text("Projects").font(.subheadline).foregroundStyle(showLocal && draft.scopes.isEmpty ? Brand.error : .secondary)
                 if scopes.isEmpty { Text("The Mac sent no projects with a tracker.").font(.caption).foregroundStyle(.secondary) }
                 FlowLayout {
                     ForEach(scopes, id: \.0) { sid, title in
@@ -184,7 +184,7 @@ private struct FactoryEditorForm: View {
             let rules = draft.strategyRules
             if rules.isEmpty { ListEmptyState(text: "None: every item gets the default.", systemImage: "arrow.triangle.branch") }
             ForEach(Array(rules.enumerated()), id: \.offset) { i, r in ruleRow(r, index: i, rules: rules) }
-            Button { draft = draft.withStrategyRules(rules + [.new()]) } label: { Label("Add an exception", systemImage: "plus") }
+            Button { draft = draft.withStrategyRules(rules + [.new()]) } label: { Label("Add an exception", icon: "plus") }
         } header: {
             Text("Exceptions (first match wins)")
         }
@@ -198,10 +198,10 @@ private struct FactoryEditorForm: View {
             HStack(spacing: 14) {
                 Text("Exception \(i + 1)").font(.subheadline.weight(.semibold))
                 Spacer(minLength: 8)
-                Button { move(-1) } label: { Image(systemName: "arrow.up") }.disabled(i == 0).accessibilityLabel("Move up")
-                Button { move(1) } label: { Image(systemName: "arrow.down") }.disabled(i == rules.count - 1).accessibilityLabel("Move down")
+                Button { move(-1) } label: { Image(icon: "arrow.up") }.disabled(i == 0).accessibilityLabel("Move up")
+                Button { move(1) } label: { Image(icon: "arrow.down") }.disabled(i == rules.count - 1).accessibilityLabel("Move down")
                 Button(role: .destructive) { draft = draft.withStrategyRules(rules.enumerated().filter { $0.offset != i }.map(\.element)) } label: {
-                    Image(systemName: "trash")
+                    Image(icon: "trash")
                 }
                 .accessibilityLabel("Remove exception")
             }
@@ -211,7 +211,7 @@ private struct FactoryEditorForm: View {
                 TextField(r.match == "tag" ? "Tag" : "Words in the title", text: Binding(get: { r.value }, set: { set(r.with(value: $0)) }))
                     .textFieldStyle(.roundedBorder)
                 if showLocal && r.value.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Text("Needs a value.").font(.caption).foregroundStyle(Brand.needsYou)
+                    Text("Needs a value.").font(.caption).foregroundStyle(Brand.error)
                 }
             }
             WorkChoice(label: "Use", selection: r.strategy, choices: strategies) { set(r.with(strategy: $0)) }
@@ -233,7 +233,7 @@ private struct FactoryEditorForm: View {
             let asks = draft.customAsks
             if asks.isEmpty { ListEmptyState(text: "None yet.", systemImage: "hand.raised") }
             ForEach(Array(asks.enumerated()), id: \.offset) { i, a in customAskRow(a, index: i, asks: asks) }
-            Button { draft = draft.withCustomAsks(asks + [.new("")]) } label: { Label("Add a moment to ask", systemImage: "plus") }
+            Button { draft = draft.withCustomAsks(asks + [.new("")]) } label: { Label("Add a moment to ask", icon: "plus") }
                 .disabled(!asking)
         } header: {
             Text("Your own moments to ask")
@@ -264,13 +264,13 @@ private struct FactoryEditorForm: View {
                 TextField("When to ask", text: Binding(get: { a.title }, set: { set(a.with(title: $0)) }), axis: .vertical)
                     .lineLimit(1...4)
                 Button(role: .destructive) { draft = draft.withCustomAsks(asks.enumerated().filter { $0.offset != i }.map(\.element)) } label: {
-                    Image(systemName: "trash")
+                    Image(icon: "trash")
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Remove")
             }
             if showLocal && a.title.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("Needs a title.").font(.caption).foregroundStyle(Brand.needsYou)
+                Text("Needs a title.").font(.caption).foregroundStyle(Brand.error)
             }
             TextField("More for the session (optional)", text: Binding(get: { a.instruction }, set: { set(a.with(instruction: $0)) }), axis: .vertical)
                 .lineLimit(1...6)
@@ -296,7 +296,7 @@ private struct FactoryEditorForm: View {
                             if let h = Double(v.replacingOccurrences(of: ",", with: ".")) { draft = draft.withHours(h) }
                         }
                     if (Double(hoursText.replacingOccurrences(of: ",", with: ".")) ?? 0) <= 0 {
-                        Text("The number of hours must be more than 0.").font(.caption).foregroundStyle(Brand.needsYou)
+                        Text("The number of hours must be more than 0.").font(.caption).foregroundStyle(Brand.error)
                     }
                 }
             case "until":

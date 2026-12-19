@@ -29,9 +29,9 @@ struct MeetingReviewSection: View {
                     .font(.subheadline).foregroundStyle(.secondary)
                 if let error {
                     HStack(alignment: .firstTextBaseline) {
-                        Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Brand.needsYou)
+                        Label(error, icon: "exclamationmark.circle").foregroundStyle(Brand.error)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { self.error = nil } label: { Image(systemName: "xmark") }
+                        Button { self.error = nil } label: { Image(icon: "xmark") }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel("Dismiss")
                     }
                 }
@@ -41,7 +41,7 @@ struct MeetingReviewSection: View {
                 }
                 ButtonRow {
                     Button { call("meeting.review.ask", ("text", ask.trimmingCharacters(in: .whitespacesAndNewlines))) { ask = "" } } label: {
-                        Label("Look again", systemImage: "magnifyingglass")
+                        Label("Look again", icon: "magnifyingglass")
                     }
                     .disabled(busy || local.looking || ask.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -145,7 +145,7 @@ private struct SuggestionRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Button { accept(!accepted) } label: {
-                Image(systemName: accepted ? "checkmark.square.fill" : "square")
+                Image(icon: accepted ? "checkmark.square.fill" : "square")
                     .font(.title3)
                     .foregroundStyle(accepted ? Brand.accent : .secondary)
             }

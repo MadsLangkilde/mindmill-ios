@@ -57,7 +57,7 @@ struct NewSessionView: View {
                     Text(description(brain)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Toggle(isOn: $incognito) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label("Incognito", systemImage: "eye.slash")
+                            Label("Incognito", icon: "eye.slash")
                             Text("Never saved, nothing from it goes into the knowledge base, and it's gone when MindWheel closes on the Mac.")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
@@ -127,10 +127,10 @@ struct NewSessionView: View {
     }
 
     private func start(_ typed: String, pastes: [PastedText] = []) {
-        let text = PastedText.message(typed: typed, pastes: pastes)
+        let text = PastedText.message(withTokens: typed, pastes: pastes)
         guard !starting else { return }
         starting = true
-        let shown = pastes.isEmpty ? text : PastedText.display(typed: typed, pastes: pastes)
+        let shown = text
         sending = shown
         Task {
             defer { starting = false; sending = nil }
@@ -138,7 +138,7 @@ struct NewSessionView: View {
                 let r = try await app.call("session.new", spec.params(message: text, scope: scope))
                 guard let id = r.text("id") else { throw RemoteError(ErrorCode.failed, "The Mac didn't start a session.") }
                 app.chats.model(id).adopt(shown, state: .sent, spoken: false)
-                opened(id, String(text.split(separator: "\n", omittingEmptySubsequences: false).first ?? "").prefix(60).description)
+                opened(id, String(PastedText.plain(text).split(separator: "\n", omittingEmptySubsequences: false).first ?? "").prefix(60).description)
             } catch {
                 if !typed.isEmpty { draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? typed : typed + "\n" + draft }
                 self.pastes = pastes + self.pastes
@@ -175,10 +175,10 @@ struct InPlaceSession: View {
         let chat = app.chats.model(id)
         ChatPane(chat: chat) { s in
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if s?.incognito == true { Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
+                if s?.incognito == true { Image(icon: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
                 Text(chat.log.title ?? title).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button(action: openFull) { Label("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right") }
+                Button(action: openFull) { Label("Open full screen", icon: "arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }

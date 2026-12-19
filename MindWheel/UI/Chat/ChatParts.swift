@@ -53,7 +53,7 @@ private struct DismissButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+        Button(action: action) { Image(icon: "xmark").font(.footnote.weight(.semibold)) }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Dismiss the question")
@@ -93,7 +93,7 @@ struct ChoiceButtons: View {
                         Button {
                             if on { picked.removeAll { $0 == o } } else { picked.append(o) }
                         } label: {
-                            Label { optionText(o) } icon: { Image(systemName: on ? "checkmark.square.fill" : "square") }
+                            Label { optionText(o) } icon: { Image(icon: on ? "checkmark.square.fill" : "square") }
                         }
                         .buttonStyle(.bordered)
                         .tint(on ? Brand.accent : nil)
@@ -142,7 +142,7 @@ struct UserMessage: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             UserBubbleWidth {
-                Text(CommandMark.text(item.fromOutside ? item.body : item.text))
+                UserText(text: item.fromOutside ? item.body : item.text)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
                     .background(Brand.accent.opacity(item.pending ? 0.09 : 0.18), in: RoundedRectangle(cornerRadius: 16))
@@ -151,14 +151,14 @@ struct UserMessage: View {
                     .liveTurnTarget(item, in: liveNS)
             }
             if let from = item.from, item.fromOutside {
-                Label("From \(from.name)", systemImage: OutsideSender.icon(from.name))
+                Label("From \(from.name)", icon: OutsideSender.icon(from.name))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Brand.teal)
             }
             HStack(spacing: 6) {
-                if item.spoken { Image(systemName: "mic").accessibilityLabel("Said out loud") }
+                if item.spoken { Image(icon: "mic").accessibilityLabel("Said out loud") }
                 if item.failed {
-                    Text("Not sent").foregroundStyle(Brand.needsYou)
+                    Text("Not sent").foregroundStyle(Brand.error)
                 } else if item.waiting {
                     Text("Waiting")
                 } else if item.pending {
@@ -178,6 +178,105 @@ struct UserMessage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// A user's words with what they pasted kept where they pasted it: each pasted block a collapsed pill that opens in
+/// place.
+struct UserText: View {
+    let text: String
+
+    var body: some View {
+        let parts = PastedText.segments(of: text)
+        if parts.contains(where: { if case .paste = $0 { true } else { false } }) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    switch part {
+                    case .text(let t): Text(CommandMark.text(t)).fixedSize(horizontal: false, vertical: true)
+                    case .paste(let t, let lines): PastedBlock(text: t, lines: lines)
+                    }
+                }
+            }
+        } else {
+            Text(CommandMark.text(text))
+        }
+    }
+}
+
+/// One pasted block in a message: the paste icon, "Pasted text · 23 lines" and its first line faded; tapped, the
+/// whole text in a quiet inset that wraps, scrolls on its own past about 20 lines, and offers Collapse and Copy.
+struct PastedBlock: View {
+    let text: String
+    let lines: Int
+    #if DEBUG
+    @State private var open = ProcessInfo.processInfo.environment["MINDWHEEL_PASTE_OPEN"] == "1"
+    #else
+    @State private var open = false
+    #endif
+    @State private var copied = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if open {
+                expanded
+            } else {
+                Button { withAnimation(.motion(reduceMotion)) { open = true } } label: { pill }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(PastedText.label(lines: lines))
+                    .accessibilityHint("Shows the pasted text")
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+    }
+
+    private var first: String {
+        String(text.split(separator: "\n", omittingEmptySubsequences: true).first ?? "").trimmingCharacters(in: .whitespaces)
+    }
+
+    private var pill: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(icon: "doc.on.clipboard").font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(PastedText.label(lines: lines)).font(.subheadline.weight(.semibold))
+                Text(verbatim: first).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
+                                         startPoint: .leading, endPoint: .trailing))
+            }
+            Image(glyph: .chevronDown).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var expanded: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(icon: "doc.on.clipboard").foregroundStyle(.secondary)
+                Text(PastedText.label(lines: lines)).font(.subheadline.weight(.semibold))
+            }
+            let body = Text(verbatim: text).font(.callout).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if lines > 20 {
+                ScrollView { body }.frame(height: 380)
+            } else {
+                body
+            }
+            ButtonRow {
+                Button { withAnimation(.motion(reduceMotion)) { open = false } } label: { Label("Collapse", glyph: .chevronUp) }
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                } label: { Label(copied ? "Copied" : "Copy", glyph: copied ? .check : .copy) }
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
+        }
     }
 }
 
@@ -237,9 +336,9 @@ struct SenderMessage: View {
         let from = item.from ?? Sender(name: "", kind: "")
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: Self.icon(from.kind))
+                Image(icon: Self.icon(from.kind))
                 Text(verbatim: from.name).fontWeight(.semibold)
-                if item.spoken { Image(systemName: "mic").accessibilityLabel("Said out loud") }
+                if item.spoken { Image(icon: "mic").accessibilityLabel("Said out loud") }
             }
             .font(.caption)
             .foregroundStyle(Brand.teal)
@@ -292,7 +391,7 @@ struct StepsRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation { open.toggle() } } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if running { ProgressView().controlSize(.mini) } else { Image(systemName: "checklist") }
+                    if running { ProgressView().controlSize(.mini) } else { Image(icon: "checklist") }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.subheadline.weight(.medium))
                         if !open, !ChatRows.latest(items).isEmpty {
@@ -300,7 +399,7 @@ struct StepsRow: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption)
+                    Image(icon: open ? "chevron.up" : "chevron.down").font(.caption)
                 }
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
@@ -349,7 +448,7 @@ struct PermissionCard: View {
     var body: some View {
         let brain = app.connection.lastHello?.brain ?? "Claude"
         VStack(alignment: .leading, spacing: 8) {
-            Label(denials.isEmpty ? "\(brain) needs your permission to go on." : "\(brain) wasn't allowed to run:", systemImage: "hand.raised")
+            Label(denials.isEmpty ? "\(brain) needs your permission to go on." : "\(brain) wasn't allowed to run:", icon: "hand.raised")
                 .font(.subheadline.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(Array(denials.enumerated()), id: \.offset) { _, d in
@@ -372,7 +471,7 @@ struct PermissionCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .background(Brand.attention.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func run(_ action: String) {
@@ -426,9 +525,9 @@ struct BackgroundSessionCard: View {
         let blocked = state == "blocked"
         VStack(alignment: .leading, spacing: 8) {
             if blocked, let prompt {
-                Label(prompt.permission ? "It asks for your permission" : "It asks you", systemImage: "hand.raised.fill")
+                Label(prompt.permission ? "It asks for your permission" : "It asks you", icon: "hand.raised.fill")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Brand.needsYou)
+                    .foregroundStyle(Brand.attention)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 2) {
                     if !prompt.title.isEmpty {
@@ -458,13 +557,13 @@ struct BackgroundSessionCard: View {
                 }
             } else {
                 if blocked {
-                    Label("It finished and waits for a reply. Write it below.", systemImage: "arrowshape.turn.up.left.fill")
+                    Label("It finished and waits for a reply. Write it below.", icon: "arrowshape.turn.up.left.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Brand.needsYou)
+                        .foregroundStyle(Brand.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Label("Claude Code runs this session in the background, and its lead talks to it. What you write below goes to it too.",
-                      systemImage: "terminal")
+                      icon: "terminal")
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -487,7 +586,7 @@ struct BackgroundSessionCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((blocked ? Brand.needsYou : Color.secondary).opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .background((blocked ? Brand.attention : Color.secondary).opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func answer(_ option: Int) {
@@ -532,7 +631,7 @@ struct SessionAskCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .background(Brand.attention.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -541,7 +640,7 @@ struct QueuedLine: View {
     let count: Int
 
     var body: some View {
-        Label(count == 1 ? "1 waiting: it gets to it when it's done" : "\(count) waiting: it gets to them when it's done", systemImage: "tray.full")
+        Label(count == 1 ? "1 waiting: it gets to it when it's done" : "\(count) waiting: it gets to them when it's done", icon: "tray.full")
             .font(.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -552,7 +651,7 @@ struct QueuedLine: View {
 struct IncognitoLine: View {
     var body: some View {
         Label("Incognito: not saved, nothing from it goes into the knowledge base, and it's gone when MindWheel closes on the Mac.",
-              systemImage: "eye.slash")
+              icon: "eye.slash")
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -611,7 +710,7 @@ struct PROutcomeCard: View {
                 } else {
                     Text([outcome.question, outcome.detail].filter { !$0.isEmpty }.joined(separator: " "))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    if let problem { Text(problem).font(.caption).foregroundStyle(Brand.needsYou) }
+                    if let problem { Text(problem).font(.caption).foregroundStyle(Brand.error) }
                     ButtonRow {
                         Button("Keep") { answer(PROutcome.keep) }.buttonStyle(.bordered)
                         if outcome.cleanUp {

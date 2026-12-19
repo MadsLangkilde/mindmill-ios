@@ -28,16 +28,16 @@ struct SessionMenu: View {
             Button(role: incognito && !archived ? .destructive : nil) {
                 SessionArchive.shared.toggle(app, id: id, archive: !archived)
             } label: {
-                Label(archived ? "Unarchive" : incognito ? "Delete" : "Archive", systemImage: archived ? "tray.and.arrow.up" : incognito ? "trash" : "archivebox")
+                Label(archived ? "Unarchive" : incognito ? "Delete" : "Archive", icon: archived ? "tray.and.arrow.up" : incognito ? "trash" : "archivebox")
             }
             if session?.working == true {
-                Button { stop() } label: { Label("Stop", systemImage: "stop.circle") }
+                Button { stop() } label: { Label("Stop", icon: "stop.circle") }
             }
             Button {
                 Task { await app.runAndReport("app.show", jsonOf(("screen", "session"), ("id", id))) }
-            } label: { Label("Show on the Mac", systemImage: "desktopcomputer") }
+            } label: { Label("Show on the Mac", icon: "desktopcomputer") }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(icon: "ellipsis.circle")
         }
         .accessibilityLabel("Session options")
         .task(id: "\(build)#\(session?.scope ?? "")#\(tick)") { if build { await loadTargets() } }
@@ -48,7 +48,7 @@ struct SessionMenu: View {
         if let targets, !(checking && !targets.contains { $0.whyNot == nil }) {
             if targets.isEmpty {
                 Button { navigate(.test) } label: {
-                    Label { Text("Nothing to test here yet"); Text("This project has no test targets. Set one up on the Test screen.") } icon: { Image(systemName: "testtube.2") }
+                    Label { Text("Nothing to test here yet"); Text("This project has no test targets. Set one up on the Test screen.") } icon: { Image(icon: "testtube.2") }
                 }
             } else {
                 ForEach(targets) { t in
@@ -56,14 +56,14 @@ struct SessionMenu: View {
                         Label {
                             Text("Deliver \(t.title)")
                             if let why = t.whyNot { Text("\(why). Open Test to set it up.") }
-                        } icon: { Image(systemName: "testtube.2") }
+                        } icon: { Image(icon: "testtube.2") }
                     }
                 }
                 Button("Open Test") { navigate(.test) }
             }
         } else if let testProblem, targets == nil {
             Button { tick += 1 } label: {
-                Label { Text("Couldn't check testing"); Text(testProblem) } icon: { Image(systemName: "arrow.clockwise") }
+                Label { Text("Couldn't check testing"); Text(testProblem) } icon: { Image(icon: "arrow.clockwise") }
             }
         } else {
             Button {} label: { Text("Checking what can be tested…") }.disabled(true)

@@ -16,8 +16,8 @@ struct ProjectsView: View {
                          + (cfg.scopeTitle(cfg.current).map { " Current on the Mac: \($0)." } ?? ""))
                         .foregroundStyle(.secondary)
                     ButtonRow {
-                        Button { navigate(.projectEditor(id: nil)) } label: { Label("New project", systemImage: "plus") }.buttonStyle(.borderedProminent)
-                        Button { navigate(.sharingDefaults()) } label: { Label("Private and shared", systemImage: "lock") }
+                        Button { navigate(.projectEditor(id: nil)) } label: { Label("New project", icon: "plus") }.buttonStyle(.borderedProminent)
+                        Button { navigate(.sharingDefaults()) } label: { Label("Private and shared", icon: "lock") }
                     }
                     if cfg.projects.isEmpty { ListEmptyState(text: "No projects yet. Make one to give sessions their folders.", systemImage: "folder") }
                 }
@@ -38,7 +38,7 @@ private struct ProjectCard: View {
     var body: some View {
         Button { navigate(.projectEditor(id: project.id)) } label: {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "folder.fill").font(.title2).foregroundStyle(Brand.accent).frame(width: 32)
+                Image(icon: "folder.fill").font(.title2).foregroundStyle(Brand.accent).frame(width: 32)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(project.title).font(.headline).foregroundStyle(.primary).multilineTextAlignment(.leading)
                     Text("\(plural(project.locations.count, "location")) · \(plural(project.scopes.count, "scope"))")
@@ -46,7 +46,7 @@ private struct ProjectCard: View {
                     ForEach(project.locations, id: \.path) { l in
                         Text(verbatim: "\(l.name): \(l.path)" + (l.exists ? "" : " (missing on the Mac)"))
                             .font(.caption)
-                            .foregroundStyle(l.exists ? Color.secondary : Brand.needsYou)
+                            .foregroundStyle(l.exists ? Color.secondary : Brand.error)
                             .multilineTextAlignment(.leading)
                     }
                     FlowLayout {
@@ -124,10 +124,10 @@ private struct ProjectEditorForm: View {
                             }
                         }
                     }
-                    if let macProblem { Label(macProblem, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                    if let macProblem { Label(macProblem, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
                     let problems = draft.problems()
                     if showLocal && !problems.isEmpty { WorkProblems(problems: problems) }
-                    if let saveError { Label(saveError, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                    if let saveError { Label(saveError, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
                     TextField("Title", text: Binding(get: { draft.title }, set: { draft = draft.withTitle($0) })).font(.headline)
                     if draft.isNew {
                         VStack(alignment: .leading, spacing: 4) {
@@ -155,7 +155,7 @@ private struct ProjectEditorForm: View {
                 }
                 ForEach(draft.scopes, id: \.key) { s in scopeSection(s) }
                 Section {
-                    Button { draft = draft.addScope() } label: { Label("Add a scope", systemImage: "plus") }
+                    Button { draft = draft.addScope() } label: { Label("Add a scope", icon: "plus") }
                 }
 
                 Section {
@@ -230,19 +230,19 @@ private struct ProjectEditorForm: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         TextField("Name", text: Binding(get: { l.name }, set: { draft = draft.renameLocation(l.path, $0) }))
-                        Button(role: .destructive) { draft = draft.removeLocation(l.path) } label: { Image(systemName: "trash") }
+                        Button(role: .destructive) { draft = draft.removeLocation(l.path) } label: { Image(icon: "trash") }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Remove \(l.name)")
                     }
                     if showLocal && l.name.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Needs a name.").font(.caption).foregroundStyle(Brand.needsYou)
+                        Text("Needs a name.").font(.caption).foregroundStyle(Brand.error)
                     }
                     Text(verbatim: l.path + (l.repository ? " · Git repository" : "") + (l.exists ? "" : " · missing on the Mac"))
                         .font(.caption)
-                        .foregroundStyle(l.exists ? Color.secondary : Brand.needsYou)
+                        .foregroundStyle(l.exists ? Color.secondary : Brand.error)
                 }
             }
-            Button { picking = true } label: { Label("Add a location", systemImage: "folder.badge.plus") }
+            Button { picking = true } label: { Label("Add a location", icon: "folder.badge.plus") }
         } header: {
             Text("Locations")
         }
@@ -254,7 +254,7 @@ private struct ProjectEditorForm: View {
         Section {
             HStack(alignment: .firstTextBaseline) {
                 TextField("Scope title", text: Binding(get: { s.title }, set: { draft = draft.renameScope(s.key, $0) }))
-                Button(role: .destructive) { removing = s } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { removing = s } label: { Image(icon: "trash") }
                     .buttonStyle(.borderless)
                     .disabled(!draft.canRemove(s.key))
                     .accessibilityLabel("Remove \(s.title.isEmpty ? "scope" : s.title)")
@@ -344,7 +344,7 @@ private struct FolderPicker: View {
                         .buttonStyle(.borderedProminent)
                         if let parent = listing.parent {
                             Button { path = parent; repository = false } label: {
-                                Label { Text("Up").foregroundStyle(.primary) } icon: { Image(systemName: "arrow.up") }
+                                Label { Text("Up").foregroundStyle(.primary) } icon: { Image(icon: "arrow.up") }
                             }
                         }
                     }
@@ -358,7 +358,7 @@ private struct FolderPicker: View {
                                         if f.repository { Text("Git repository").font(.caption).foregroundStyle(.secondary) }
                                     }
                                 } icon: {
-                                    Image(systemName: f.repository ? "folder.badge.gearshape" : "folder")
+                                    Image(icon: f.repository ? "folder.badge.gearshape" : "folder")
                                 }
                             }
                         }

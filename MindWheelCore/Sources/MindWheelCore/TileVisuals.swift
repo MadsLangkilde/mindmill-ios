@@ -33,33 +33,6 @@ public enum StatsMetric: String, CaseIterable, Sendable, Hashable, Identifiable 
     public static let countedOnPhone: Set<StatsMetric> = [.sessions, .buildsOk, .buildsFailed]
 }
 
-/// How the Statistics tile draws its metric.
-public enum StatsChart: String, CaseIterable, Sendable, Hashable, Identifiable {
-    case bars, line, area, ring, heatmap
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .bars: return "Bars"
-        case .line: return "Line"
-        case .area: return "Area"
-        case .ring: return "Ring"
-        case .heatmap: return "Calendar"
-        }
-    }
-
-    public var symbol: String {
-        switch self {
-        case .bars: return "chart.bar"
-        case .line: return "chart.xyaxis.line"
-        case .area: return "chart.line.uptrend.xyaxis"
-        case .ring: return "chart.pie"
-        case .heatmap: return "square.grid.3x3"
-        }
-    }
-}
-
 public enum StatsRange {
     public static let choices = [7, 14, 30, 90]
     public static let standard = 14
@@ -448,12 +421,23 @@ public enum NeedsYouKind: String, CaseIterable, Sendable, Hashable {
         }
     }
 
+    /// "1 question", "2 refused tools".
+    public func count(_ n: Int) -> String {
+        guard n == 1 else { return "\(n) \(title)" }
+        switch self {
+        case .question: return "1 question"
+        case .refusal: return "1 refused tool"
+        case .workItem: return "1 work item to move"
+        case .factory: return "1 factory asking"
+        }
+    }
+
     public var symbol: String {
         switch self {
-        case .question: return "questionmark.bubble.fill"
-        case .refusal: return "hand.raised.fill"
-        case .workItem: return "arrow.right.square.fill"
-        case .factory: return "building.2.fill"
+        case .question: return "question"
+        case .refusal: return "refusal"
+        case .workItem: return "work-item"
+        case .factory: return "factory"
         }
     }
 
@@ -569,8 +553,8 @@ public struct TileOptions: Equatable, Sendable {
         if values[id]?.isEmpty == true { values[id] = nil }
     }
 
-    /// Which tiles can be set up.
-    public static func has(_ id: TileId) -> Bool { [.statistics, .factories, .latestBuild].contains(id) }
+    /// The keys set for tile `id`.
+    public func keys(_ id: TileId) -> [String] { values[id].map { Array($0.keys).sorted() } ?? [] }
 
     /// `statistics.chart=bars;statistics.metric=sessions`.
     public var serialized: String {
@@ -588,6 +572,7 @@ public struct TileOptions: Equatable, Sendable {
             guard path.count == 2, let id = TileId(rawValue: path[0]) else { continue }
             o.set(id, path[1], kv[1].removingPercentEncoding ?? kv[1])
         }
+        o.migrate()
         return o
     }
 
@@ -599,11 +584,19 @@ public struct TileOptions: Equatable, Sendable {
 
     // MARK: Statistics
 
-    public var chart: StatsChart { value(.statistics, "chart").flatMap(StatsChart.init(rawValue:)) ?? .bars }
-    public var metric: StatsMetric { value(.statistics, "metric").flatMap(StatsMetric.init(rawValue:)) ?? .sessions }
+    /// The Statistics tile's metrics, stored as `metric=sessions` or, with a second for a large tile, `metric=a+b`.
+    private var metrics: [StatsMetric] {
+        (value(.statistics, "metric") ?? "").split(separator: "+").compactMap { StatsMetric(rawValue: String($0)) }
+    }
+    public var metric: StatsMetric { metrics.first ?? .sessions }
     /// A large Statistics tile's second metric.
-    public var second: StatsMetric? { value(.statistics, "second").flatMap(StatsMetric.init(rawValue:)).flatMap { $0 == metric ? nil : $0 } }
-    public var range: Int { value(.statistics, "range").flatMap(Int.init).flatMap { StatsRange.choices.contains($0) ? $0 : nil } ?? StatsRange.standard }
+    public var second: StatsMetric? { metrics.dropFirst().first.flatMap { $0 == metric ? nil : $0 } }
+
+    public mutating func setStatistics(metric: StatsMetric, second: StatsMetric?) {
+        let all = [metric] + (second.map { $0 == metric ? [] : [$0] } ?? [])
+        set(.statistics, "metric", all == [.sessions] ? nil : all.map(\.rawValue).joined(separator: "+"))
+    }
+    public var range: Int { range(.statistics) }
 
     // MARK: Factories and builds
 

@@ -94,7 +94,7 @@ struct ConnectionOverlay: View {
             }
             .controlSize(.large)
             .padding(.top, 12)
-            Label("Your changes are kept", systemImage: "checkmark.shield")
+            Label("Your changes are kept", icon: "checkmark.shield")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

@@ -22,13 +22,13 @@ struct LiveChatButton: View {
         ZStack {
             if here {
                 Button { live.end() } label: {
-                    Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(Brand.needsYou)
+                    Image(icon: "stop.circle.fill").font(.title2).foregroundStyle(Brand.error)
                 }
                 .accessibilityLabel("End live chat")
                 .transition(.opacity)
             } else {
                 Button { live.start(target, started: started) } label: {
-                    Image(systemName: "waveform.circle.fill").font(.title2)
+                    Image(icon: "waveform.circle.fill").font(.title2)
                 }
                 .disabled(!enabled)
                 .accessibilityLabel("Talk live")
@@ -281,7 +281,7 @@ struct LiveLabel: View {
     let color: Color
 
     var body: some View {
-        Label(text, systemImage: "waveform")
+        Label(text, icon: "waveform")
             .font(.footnote.weight(.medium))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
@@ -314,9 +314,9 @@ struct LiveNotice: View {
     var body: some View {
         if let text {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(Brand.needsYou)
+                Image(icon: "exclamationmark.circle").foregroundStyle(Brand.error)
                 Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: dismiss) { Image(systemName: "xmark") }
+                Button(action: dismiss) { Image(icon: "xmark") }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Dismiss")

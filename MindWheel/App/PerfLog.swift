@@ -51,3 +51,42 @@ enum PerfLog {
         #endif
     }
 }
+
+#if DEBUG
+import QuartzCore
+
+/// Frame times while something moves (Home scrolling with its glass), written to `perf.log`: how many frames, the
+/// median and slowest, and how many took longer than one and a half frames.
+@MainActor
+final class FrameMeter: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var times: [Double] = []
+    private var label = ""
+
+    func start(_ label: String) {
+        self.label = label
+        times = []
+        last = 0
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        if last > 0 { times.append((l.timestamp - last) * 1000) }
+        last = l.timestamp
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        guard !times.isEmpty else { return }
+        let sorted = times.sorted()
+        let frame = sorted[sorted.count / 2]
+        let slow = times.filter { $0 > frame * 1.5 }.count
+        PerfLog.write(String(format: "%@: %d frames, median %.1f ms, p95 %.1f ms, slowest %.1f ms, %d over 1.5 frames",
+                             label, times.count, frame, sorted[Int(Double(sorted.count - 1) * 0.95)], sorted.last!, slow))
+    }
+}
+#endif

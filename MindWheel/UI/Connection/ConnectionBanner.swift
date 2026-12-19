@@ -120,14 +120,14 @@ struct ConnectionStatusBanner: View {
     private func line(text: String, error: Bool, action: String? = nil, run: (() -> Void)? = nil, close: (() -> Void)? = nil) -> some View {
         bar {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: error ? "exclamationmark.circle" : "info.circle").foregroundStyle(error ? Brand.needsYou : .secondary)
+                Image(icon: error ? "exclamationmark.circle" : "info.circle").foregroundStyle(error ? Brand.error : .secondary)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(text).fixedSize(horizontal: false, vertical: true)
                     if let action, let run { Button(action, action: run).buttonStyle(.bordered) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let close {
-                    Button(action: close) { Image(systemName: "xmark") }
+                    Button(action: close) { Image(icon: "xmark") }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Dismiss")
@@ -162,10 +162,10 @@ struct UnreachableCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { open.toggle() } label: {
                 HStack {
-                    Label("Can't reach \(mac)", systemImage: "wifi.exclamationmark").font(.headline).foregroundStyle(Brand.needsYou)
+                    Label("Can't reach \(mac)", icon: "wifi.exclamationmark").font(.headline).foregroundStyle(Brand.error)
                     Spacer(minLength: 8)
                     Text(open ? "Less" : "Why?").font(.subheadline.weight(.medium))
-                    Image(systemName: open ? "chevron.up" : "chevron.down").imageScale(.small)
+                    Image(icon: open ? "chevron.up" : "chevron.down").imageScale(.small)
                 }
                 .contentShape(Rectangle())
             }

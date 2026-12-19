@@ -104,8 +104,8 @@ struct MacChooser: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(selected == nil || (!atLaunch && selected.map { app.connection.active?.isMac($0) == true } == true))
                 ButtonRow {
-                    Button { pairing = true } label: { Label("Pair another Mac…", systemImage: "plus") }
-                    if !atLaunch { Button { managing = true } label: { Label("Manage…", systemImage: "gearshape") } }
+                    Button { pairing = true } label: { Label("Pair another Mac…", icon: "plus") }
+                    if !atLaunch { Button { managing = true } label: { Label("Manage…", icon: "gearshape") } }
                 }
             }
             .padding(20)
@@ -133,7 +133,7 @@ struct MacChooser: View {
         let (color, text) = status(m)
         return Button { picked = m.fingerprint } label: {
             HStack(alignment: .center, spacing: 14) {
-                Image(systemName: "laptopcomputer")
+                Image(icon: "laptopcomputer")
                     .font(.title3)
                     .foregroundStyle(Brand.accent(app.mode))
                     .frame(width: 44, height: 44)
@@ -148,7 +148,7 @@ struct MacChooser: View {
                     Text(MacChoice.lastUsedText(m)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                Image(icon: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(selected ? Brand.accent(app.mode) : Color.secondary.opacity(0.4))
             }
@@ -172,7 +172,7 @@ struct MacChip: View {
         let name = app.connection.pairedMacName ?? "Mac"
         Button { app.showingMacPicker = true } label: {
             ZStack(alignment: .bottomTrailing) {
-                Image(systemName: "laptopcomputer")
+                Image(icon: "laptopcomputer")
                 StatusDot(color: on ? Brand.done : Color.secondary, size: 6, glows: on)
                     .offset(x: 3, y: 2)
             }

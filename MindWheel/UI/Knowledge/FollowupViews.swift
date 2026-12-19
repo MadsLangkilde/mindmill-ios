@@ -34,17 +34,17 @@ struct FollowupsView: View {
                         }
                     }
                     ButtonRow {
-                        Button { creating = true } label: { Label("New follow-up", systemImage: "plus") }
+                        Button { creating = true } label: { Label("New follow-up", icon: "plus") }
                         Button { Task { await app.runAndReport("followups.duplicates", jsonOf(("scope", app.currentScope))) } } label: {
-                            Label("Find duplicates", systemImage: "square.on.square")
+                            Label("Find duplicates", icon: "square.on.square")
                         }
                         Button { Task { await app.runAndReport("followups.check", jsonOf(("scope", app.currentScope))) } } label: {
-                            Label("Check for answers", systemImage: "checkmark.message")
+                            Label("Check for answers", icon: "checkmark.message")
                         }
                     }
                 }
                 if !outcome.ok {
-                    Section { Label(outcome.speech, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou) }
+                    Section { Label(outcome.speech, icon: "exclamationmark.triangle").foregroundStyle(Brand.error) }
                 }
                 if !pairs.isEmpty {
                     Section {
@@ -123,15 +123,15 @@ struct FollowupRow: View {
                         entry.field("due").map { "Due \($0)" }].compactMap { $0 }.joined(separator: " · ")
             if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             ButtonRow {
-                Button { update(jsonOf(("id", entry.id), ("status", "done"))) } label: { Label("Done", systemImage: "checkmark") }
-                Button { update(jsonOf(("id", entry.id), ("status", "dropped"))) } label: { Label("Drop", systemImage: "xmark") }
-                Button { noting.toggle() } label: { Label("Note", systemImage: "text.badge.plus") }
+                Button { update(jsonOf(("id", entry.id), ("status", "done"))) } label: { Label("Done", icon: "checkmark") }
+                Button { update(jsonOf(("id", entry.id), ("status", "dropped"))) } label: { Label("Drop", icon: "xmark") }
+                Button { noting.toggle() } label: { Label("Note", icon: "text.badge.plus") }
                 Menu {
-                    Button { edit() } label: { Label("Owner, due, tags…", systemImage: "slider.horizontal.3") }
-                    Button { merge() } label: { Label("Merge into…", systemImage: "arrow.triangle.merge") }
-                    Button { navigate(.entry(id: entry.id)) } label: { Label("Open", systemImage: "doc.text") }
+                    Button { edit() } label: { Label("Owner, due, tags…", icon: "slider.horizontal.3") }
+                    Button { merge() } label: { Label("Merge into…", icon: "arrow.triangle.merge") }
+                    Button { navigate(.entry(id: entry.id)) } label: { Label("Open", icon: "doc.text") }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label("More", icon: "ellipsis.circle")
                 }
             }
             .controlSize(.small)
@@ -161,8 +161,8 @@ struct DuplicatePairRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(pair.a.title, systemImage: "1.circle").fixedSize(horizontal: false, vertical: true)
-            Label(pair.b.title, systemImage: "2.circle").fixedSize(horizontal: false, vertical: true)
+            Label(pair.a.title, icon: "1.circle").fixedSize(horizontal: false, vertical: true)
+            Label(pair.b.title, icon: "2.circle").fixedSize(horizontal: false, vertical: true)
             ButtonRow {
                 Button("Keep 1, merge 2 into it") { merge(pair.a.id, pair.b.id) }
                 Button("Keep 2, merge 1 into it") { merge(pair.b.id, pair.a.id) }

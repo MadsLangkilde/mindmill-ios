@@ -36,7 +36,7 @@ struct VoiceView: View {
                                     }
                                     Task { await app.startVoice() }
                                 } label: {
-                                    Label(v.starting ? "Starting…" : "Talk to \(app.connection.lastHello?.brain ?? "your Mac")", systemImage: "mic.fill")
+                                    Label(v.starting ? "Starting…" : "Talk to \(app.connection.lastHello?.brain ?? "your Mac")", icon: "mic.fill")
                                         .font(.title3.bold())
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 8)
@@ -85,7 +85,7 @@ struct VoiceView: View {
                                 AudioSessionManager.shared.speaker = x
                             }))
                             NavigationLink("Speaking voice") { VoicePickerView() }
-                            Button { navigate(.voiceSettings) } label: { Label("Voice API on the Mac", systemImage: "key") }
+                            Button { navigate(.voiceSettings) } label: { Label("Voice API on the Mac", icon: "key") }
                         }
                         .transition(.opacity)
                     }
@@ -116,7 +116,7 @@ struct VoiceStatus: View {
         let kind = PhaseDisplay.kind(voice.phase)
         VStack(alignment: .leading, spacing: 4) {
             Steady(value: kind, atOnce: { PhaseDisplay.showsAtOnce(shown: $0, next: $1) }) { k in
-                Label(PhaseDisplay.title(k, phase: voice.phase), systemImage: Self.icon(k))
+                Label(PhaseDisplay.title(k, phase: voice.phase), icon: Self.icon(k))
                     .font(.headline)
                     .labelStyle(.titleAndIcon)
             }
@@ -163,7 +163,7 @@ struct SaidRow: View {
         } else if bubble.isAssistant {
             SaidBubble(role: "assistant", text: bubble.text, label: bubble.role == "assistant" && !bubble.final ? "Speaking…" : nil)
         } else if bubble.role == "error" {
-            Label(bubble.text, systemImage: "exclamationmark.circle").foregroundStyle(Brand.needsYou).font(.subheadline)
+            Label(bubble.text, icon: "exclamationmark.circle").foregroundStyle(Brand.error).font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(bubble.text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

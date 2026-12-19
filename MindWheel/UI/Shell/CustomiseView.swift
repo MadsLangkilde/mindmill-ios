@@ -26,7 +26,7 @@ struct CustomiseView: View {
                 fixed(.phone(.home))
                 ForEach(Array(order.enumerated()), id: \.element.id) { i, p in
                     HStack(spacing: 12) {
-                        Image(systemName: p.symbol).foregroundStyle(i < TabLayout.slots ? Brand.accent(mode) : .secondary).frame(width: 28)
+                        Image(icon: p.symbol).foregroundStyle(i < TabLayout.slots ? Brand.accent(mode) : .secondary).frame(width: 28)
                         Text(p.title)
                         Spacer(minLength: 8)
                         Text(i < TabLayout.slots ? "Tab \(i + 2)" : "In More").font(.caption).foregroundStyle(.secondary)
@@ -88,10 +88,10 @@ struct CustomiseView: View {
 
     private func fixed(_ p: PhonePlace) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: p.symbol).foregroundStyle(.secondary).frame(width: 28)
+            Image(icon: p.symbol).foregroundStyle(.secondary).frame(width: 28)
             Text(p.title).foregroundStyle(.secondary)
             Spacer(minLength: 8)
-            Image(systemName: "lock").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Always a tab")
+            Image(icon: "lock").imageScale(.small).foregroundStyle(.secondary).accessibilityLabel("Always a tab")
         }
         .moveDisabled(true)
     }

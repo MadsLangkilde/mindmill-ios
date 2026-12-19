@@ -80,7 +80,7 @@ struct Chip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if let systemImage { Image(systemName: systemImage).imageScale(.small) }
+            if let systemImage { Image(icon: systemImage).imageScale(.small) }
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption.weight(.medium))
@@ -107,7 +107,7 @@ struct ListEmptyState: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: systemImage).foregroundStyle(.secondary)
+            Image(icon: systemImage).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(text)
                 if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
@@ -125,7 +125,7 @@ struct ErrorRetry: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou)
+            Label(message, icon: "exclamationmark.triangle").foregroundStyle(Brand.error)
             Button("Retry", action: retry).buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -317,13 +317,13 @@ struct NoticeBar: View {
 
     private func bar(_ n: Notice) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: n.error ? "exclamationmark.circle" : "info.circle")
-                .foregroundStyle(n.error ? Brand.needsYou : Brand.accent)
+            Image(icon: n.error ? "exclamationmark.circle" : "info.circle")
+                .foregroundStyle(n.error ? Brand.error : Brand.accent)
             Text(n.text).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             if let a = n.action, let r = n.route {
                 Button(a) { app.dismissNotice(); go(r) }.buttonStyle(.borderless).fontWeight(.semibold)
             }
-            Button { app.dismissNotice() } label: { Image(systemName: "xmark") }
+            Button { app.dismissNotice() } label: { Image(icon: "xmark") }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Dismiss")

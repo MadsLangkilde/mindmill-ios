@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// MindWheel's palette: the mark's teal on warm cream, a light teal on the night of dark mode; Build in violet on
-/// graphite. Coral only marks what needs you (the tiny count spark), green-teal what runs, green what's done, a quiet
+/// graphite. Coral is only the small count badge; what needs you is the mode's accent, green-teal what runs, green what's done, a quiet
 /// slate what is held up but not by you (a usage limit, code not in main yet). No amber or orange anywhere; the same
 /// roles as the Android app's `Theme.kt`.
 enum Brand {
@@ -32,12 +32,19 @@ enum Brand {
                                      dark: UIColor(red: 0x0B / 255, green: 0x0F / 255, blue: 0x12 / 255, alpha: 1))
     static let card = dynamic(light: UIColor(red: 1, green: 1, blue: 1, alpha: 0.72),
                                dark: UIColor(red: 0x16 / 255, green: 0x1C / 255, blue: 0x21 / 255, alpha: 0.72))
+    /// What glass is washed with over its blur: frosted white on light, smoky graphite on dark.
+    static let glassTint = dynamic(light: UIColor(white: 1, alpha: 0.42), dark: UIColor(red: 0x1A / 255, green: 0x20 / 255, blue: 0x26 / 255, alpha: 0.46))
     /// Hairlines and separators.
     static let hairline = dynamic(light: UIColor(white: 0, alpha: 0.08), dark: UIColor(white: 1, alpha: 0.08))
-    /// The coral spark, for the one most urgent number on a screen (the Needs you count). Not a general colour.
+    /// The coral spark: only the small count badge. Not a general colour.
     static let urgent = spark
-    static let needsYou = dynamic(light: UIColor(red: 0xB3 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1),
-                                   dark: UIColor(red: 0xFF / 255, green: 0xB4 / 255, blue: 0xA8 / 255, alpha: 1))
+    /// What waits for the user (questions, refusals, a lane that needs you): the mode's accent, violet in Build and
+    /// teal in Plan, as each tree tints itself. Never coral: that is only the count badge.
+    static let attention = Color.accentColor
+    /// Something went wrong (a failed build, an error line): a red in light mode, a rose in dark mode, so it never
+    /// reads as coral or orange.
+    static let error = dynamic(light: UIColor(red: 0xB3 / 255, green: 0x26 / 255, blue: 0x1E / 255, alpha: 1),
+                                dark: UIColor(red: 0xFB / 255, green: 0x71 / 255, blue: 0x85 / 255, alpha: 1))
     static let running = dynamic(light: UIColor(red: 0x1F / 255, green: 0x6A / 255, blue: 0x5B / 255, alpha: 1),
                                   dark: UIColor(red: 0x8F / 255, green: 0xD6 / 255, blue: 0xC0 / 255, alpha: 1))
     static let done = dynamic(light: UIColor(red: 0x2E / 255, green: 0x6B / 255, blue: 0x30 / 255, alpha: 1),
@@ -63,7 +70,7 @@ enum ItemStatus {
     var color: Color {
         switch self {
         case .waiting: return Brand.waiting
-        case .needsYou: return Brand.needsYou
+        case .needsYou: return Brand.error
         case .running: return Brand.running
         case .done: return Brand.done
         case .idle: return .secondary
@@ -139,8 +146,11 @@ enum Typeface {
         .custom(semibold ? "SpaceGrotesk-SemiBold" : "SpaceGrotesk-Medium", size: size, relativeTo: style)
     }
 
-    /// A tile's big number: Space Grotesk with even digits.
-    static func number(_ size: CGFloat) -> Font { heading(size, semibold: false, relativeTo: .largeTitle).monospacedDigit() }
+    /// A tile's big number, in the system face with even digits: Space Grotesk's one has a hook (in every one of its
+    /// stylistic sets) that reads as an "ɩ", and both phones show a plain 1.
+    static func number(_ size: CGFloat) -> Font {
+        Font(UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: size, weight: .medium))).monospacedDigit()
+    }
 
     /// Navigation titles in Space Grotesk, a little tighter.
     static func styleBars() {
@@ -154,17 +164,26 @@ enum Typeface {
     }
 }
 
-/// Ink (or off-white) with a very soft glow of the mode's accent at the top.
+/// Ink (or off-white) with soft glows of the mode's accent and a companion hue, for the glass above to blur.
 struct ModeBackdrop: View {
     let mode: Mode
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let dark = scheme == .dark
+        let second = mode == .plan ? Color(red: 0.36, green: 0.55, blue: 0.95) : Color(red: 0.85, green: 0.35, blue: 0.75)
         ZStack {
             Brand.background
             GeometryReader { g in
-                RadialGradient(colors: [Brand.accent(mode).opacity(scheme == .dark ? 0.10 : 0.07), .clear],
-                               center: UnitPoint(x: 0.5, y: -0.05), startRadius: 0, endRadius: max(g.size.width, 320) * 0.95)
+                let w = max(g.size.width, 320)
+                ZStack {
+                    RadialGradient(colors: [Brand.accent(mode).opacity(dark ? 0.22 : 0.14), .clear],
+                                   center: UnitPoint(x: 0.15, y: -0.02), startRadius: 0, endRadius: w * 0.95)
+                    RadialGradient(colors: [second.opacity(dark ? 0.12 : 0.09), .clear],
+                                   center: UnitPoint(x: 1.0, y: 0.38), startRadius: 0, endRadius: w * 0.8)
+                    RadialGradient(colors: [Brand.accent(mode).opacity(dark ? 0.10 : 0.07), .clear],
+                                   center: UnitPoint(x: 0.0, y: 0.85), startRadius: 0, endRadius: w * 0.75)
+                }
             }
         }
         .ignoresSafeArea()
@@ -172,29 +191,112 @@ struct ModeBackdrop: View {
     }
 }
 
-/// Frosted glass with a 1 pt hairline that fades from the accent at the top left: cards, tiles, chips.
+/// One corner radius scale for the whole app.
+enum Radius {
+    static let tile: CGFloat = 28
+    static let card: CGFloat = 20
+    static let chip: CGFloat = 14
+}
+
+/// Whether Liquid Glass is used (iOS 26 and later). Debug builds can show the iOS 18–25 look with
+/// `MINDWHEEL_GLASS=classic`.
+enum LiquidGlass {
+    static let on: Bool = {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MINDWHEEL_GLASS"] == "classic" { return false }
+        #endif
+        if #available(iOS 26, *) { return true }
+        return false
+    }()
+}
+
+/// The glass every surface shares: a real blur of what is beneath, a light tint (frosted white on light, smoky
+/// graphite on dark), a 1 pt highlight along the top edge and a soft shadow. Tinted glass washes it with a colour;
+/// solid is that colour, deep, with light content.
 struct Glass: ViewModifier {
-    var radius: CGFloat = 22
-    var accent: Color = Brand.accent
+    var radius: CGFloat = Radius.card
+    var tint: Color = Brand.accent
+    var fill: TileFill = .glass
     var glow = false
+    var shadow = true
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let dark = scheme == .dark
         content
-            .background(.ultraThinMaterial, in: shape)
-            .background(Brand.card.opacity(scheme == .dark ? 0.55 : 0.6), in: shape)
-            .overlay {
-                shape.strokeBorder(LinearGradient(colors: [accent.opacity(0.35), Brand.hairline, Brand.hairline.opacity(0.4)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            .environment(\.colorScheme, fill == .solid ? .dark : scheme)
+            .background {
+                ZStack {
+                    switch fill {
+                    case .solid:
+                        shape.fill(LinearGradient(colors: [tint.opacity(0.98), tint.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    case .glass, .tinted:
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Brand.glassTint)
+                        if fill == .tinted {
+                            shape.fill(LinearGradient(colors: [tint.opacity(dark ? 0.30 : 0.20), tint.opacity(dark ? 0.14 : 0.08)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                    }
+                }
+                .compositingGroup()
+                .shadow(color: glow ? tint.opacity(0.45) : shadow ? Color.black.opacity(dark ? 0.35 : 0.07) : .clear,
+                        radius: glow ? 18 : 14, y: glow ? 0 : 6)
             }
-            .shadow(color: glow ? accent.opacity(0.35) : .clear, radius: glow ? 16 : 0)
+            .overlay { GlassEdge(shape: shape, tint: fill == .glass ? nil : tint) }
+    }
+}
+
+/// The edge of a glass surface: a bright hairline along the top fading down the sides, and a faint hairline round
+/// the rest, as light catching the rim.
+struct GlassEdge<S: InsettableShape>: View {
+    let shape: S
+    var tint: Color?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            shape.strokeBorder(Color.white.opacity(dark ? 0.06 : 0.35), lineWidth: 0.5)
+            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(dark ? 0.32 : 0.95), Color.white.opacity(dark ? 0.04 : 0.2), .clear],
+                                              startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.45)), lineWidth: 1)
+            if let tint { shape.strokeBorder(tint.opacity(0.25), lineWidth: 0.5) }
+        }
+        .allowsHitTesting(false)
     }
 }
 
 extension View {
-    func glass(radius: CGFloat = 22, accent: Color = Brand.accent, glow: Bool = false) -> some View {
-        modifier(Glass(radius: radius, accent: accent, glow: glow))
+    /// Liquid Glass on iOS 26, else the material glass with its rim: for bars and floating controls.
+    @ViewBuilder
+    func barGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil) -> some View {
+        if #available(iOS 26, *), LiquidGlass.on {
+            self.glassEffect(tint.map { Glass26.tinted($0) } ?? .regular, in: shape)
+        } else {
+            self
+                .background {
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Brand.glassTint)
+                        if let tint { shape.fill(tint.opacity(0.12)) }
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+                }
+                .overlay { GlassEdge(shape: shape) }
+                .overlay { shape.inset(by: 1).stroke(Color.black.opacity(0.05), lineWidth: 1).blur(radius: 1.5).clipShape(shape).allowsHitTesting(false) }
+        }
+    }
+}
+
+@available(iOS 26, *)
+enum Glass26 {
+    static func tinted(_ c: Color) -> SwiftUI.Glass { SwiftUI.Glass.regular.tint(c.opacity(0.18)) }
+}
+
+extension View {
+    func glass(radius: CGFloat = Radius.card, accent: Color = Brand.accent, fill: TileFill = .glass, glow: Bool = false, shadow: Bool = true) -> some View {
+        modifier(Glass(radius: radius, tint: accent, fill: fill, glow: glow, shadow: shadow))
     }
 
     /// Content fades out towards the top and bottom where it slides under the bars, once it is actually under them:
@@ -220,9 +322,9 @@ private struct FadingEdges: ViewModifier {
                 }
                 .mask {
                     VStack(spacing: 0) {
-                        LinearGradient(colors: [.black.opacity(top ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                        LinearGradient(colors: [.black.opacity(top ? 0.35 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
                         Color.black
-                        LinearGradient(colors: [.black, .black.opacity(bottom ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                        LinearGradient(colors: [.black, .black.opacity(bottom ? 0.35 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 16)
                     }
                     .ignoresSafeArea(edges: [])
                 }

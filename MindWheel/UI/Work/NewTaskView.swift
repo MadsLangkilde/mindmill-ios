@@ -75,10 +75,10 @@ struct NewTaskView: View {
             FlowLayout(spacing: 8) {
                 ForEach(QuickWork.Kind.allCases, id: \.self) { k in
                     if k == kind {
-                        Button { kind = k } label: { Label(k.title, systemImage: symbol(k)) }.buttonStyle(.borderedProminent)
+                        Button { kind = k } label: { Label(k.title, icon: symbol(k)) }.buttonStyle(.borderedProminent)
                             .accessibilityAddTraits(.isSelected)
                     } else {
-                        Button { kind = k } label: { Label(k.title, systemImage: symbol(k)) }.buttonStyle(.bordered)
+                        Button { kind = k } label: { Label(k.title, icon: symbol(k)) }.buttonStyle(.bordered)
                     }
                 }
             }

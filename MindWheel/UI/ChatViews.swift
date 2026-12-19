@@ -373,7 +373,7 @@ struct ChatPane<Header: View>: View {
                                                                          set: { if $0 { openSteps.insert(row.id) } else { openSteps.remove(row.id) } }))
         case .message(let index, let item):
             if item.local {
-                Label(item.text, systemImage: "iphone").font(.caption).foregroundStyle(Brand.accent).fixedSize(horizontal: false, vertical: true)
+                Label(item.text, icon: "iphone").font(.caption).foregroundStyle(Brand.accent).fixedSize(horizontal: false, vertical: true)
             } else if item.fromOutside {
                 UserMessage(item: item)
             } else if item.from != nil {
@@ -402,7 +402,7 @@ struct ChatPane<Header: View>: View {
                 LimitLine(text: item.text)
             } else if item.role == "error" {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(item.text, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Brand.needsYou)
+                    Label(item.text, icon: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Brand.error)
                         .fixedSize(horizontal: false, vertical: true)
                     if let retry, retry.index == index { RetryUnderError(retrying: chat.retrying, retry: retrySession) }
                 }
@@ -424,8 +424,7 @@ struct ChatPane<Header: View>: View {
 
     private func send(typed: String, pastes: [PastedText]) {
         if pastes.isEmpty { return send(typed) }
-        send(PastedText.message(typed: typed, pastes: pastes), display: PastedText.display(typed: typed, pastes: pastes),
-             back: (typed, pastes))
+        send(PastedText.message(withTokens: typed, pastes: pastes), back: (typed, pastes))
     }
 
     /// `back`: what goes back in the box when a usage limit stops it, when that isn't `text` itself.
@@ -538,7 +537,7 @@ struct RetryUnderError: View {
     var body: some View {
         Button(action: retry) {
             HStack(spacing: 6) {
-                if retrying { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                if retrying { ProgressView().controlSize(.mini) } else { Image(icon: "arrow.clockwise") }
                 Text("Try Again")
             }
         }
@@ -575,7 +574,7 @@ struct MessageRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             case "error":
-                Label(item.text, systemImage: "exclamationmark.triangle").foregroundStyle(Brand.needsYou).font(.subheadline)
+                Label(item.text, icon: "exclamationmark.triangle").foregroundStyle(Brand.error).font(.subheadline)
             default:
                 Text(item.text).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -602,7 +601,7 @@ struct Composer: View {
     var slash: SlashSource?
     @Binding var draft: String
     @Binding var pastes: [PastedText]
-    /// What was typed (trimmed) and the pastes; either may be empty, not both.
+    /// What was typed (trimmed), with a `[Pasted text #1 · 23 lines]` token where each paste went, and the pastes.
     let send: (String, [PastedText]) -> Void
     @State private var dictation = Dictation()
     @State private var skills: [SkillInfo]?
@@ -615,7 +614,6 @@ struct Composer: View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pastes.isEmpty
         VStack(alignment: .leading, spacing: 6) {
             if !matches.isEmpty { slashList(matches) }
-            if !pastes.isEmpty { PastedChips(pastes: $pastes) }
             if let lock { LimitLine(text: lock) }
             if dictation.listening {
                 Text(dictation.partial.isEmpty ? "Listening…" : dictation.partial).font(.footnote).foregroundStyle(Brand.accent)
@@ -628,13 +626,19 @@ struct Composer: View {
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Brand.hairline) }
                     .onChange(of: draft) { old, new in
-                        guard let taken = PastedText.takeLongInsert(old: old, new: new) else { return }
-                        pastes.append(PastedText(taken.pasted))
-                        draft = taken.kept
+                        if let made = PastedText.tokenize(old: old, new: new, after: pastes) {
+                            pastes.append(made.paste)
+                            draft = made.text
+                        } else if let whole = PastedText.wholeTokens(old: old, new: new, pastes: pastes) {
+                            draft = whole
+                        } else {
+                            let kept = PastedText.kept(pastes, in: new)
+                            if kept.count != pastes.count { pastes = kept }
+                        }
                     }
                 Button { dictate() } label: {
-                    Image(systemName: dictation.listening ? "stop.circle.fill" : "mic")
-                        .foregroundStyle(dictation.listening ? Brand.needsYou : .secondary)
+                    Image(icon: dictation.listening ? "stop.circle.fill" : "mic")
+                        .foregroundStyle(dictation.listening ? Brand.error : .secondary)
                 }
                 .accessibilityLabel(dictation.listening ? "Stop dictation" : "Dictate")
                 if empty, let live, !dictation.listening {
@@ -647,7 +651,7 @@ struct Composer: View {
                         draft = ""
                         pastes = []
                         send(t, p)
-                    } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    } label: { Image(icon: "arrow.up.circle.fill").font(.title2) }
                     .disabled(!enabled || lock != nil || empty)
                     .accessibilityLabel("Send")
                 }
@@ -728,7 +732,7 @@ struct SessionChatView: View {
         ChatPane(chat: chat) { s in
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if s?.incognito == true { Image(systemName: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
+                    if s?.incognito == true { Image(icon: "eye.slash").foregroundStyle(.secondary).accessibilityLabel("Incognito") }
                     Text(shownTitle).font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
                 if let s {

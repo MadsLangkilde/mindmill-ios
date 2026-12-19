@@ -30,7 +30,7 @@ struct ConnectionView: View {
                     .swipeActions { Button("Remove", role: .destructive) { removing = m } }
                     .contextMenu { Button("Remove", role: .destructive) { removing = m } }
                 }
-                Button { navigate(.pairMac) } label: { Label("Pair another Mac", systemImage: "plus") }
+                Button { navigate(.pairMac) } label: { Label("Pair another Mac", icon: "plus") }
                 if !app.connection.state.isConnected {
                     Button("Retry now") { app.connection.retryNow() }
                 }
@@ -40,7 +40,7 @@ struct ConnectionView: View {
                                      set: { app.setRememberMac($0, current: app.connection.active?.fingerprint) })) {
                     Text("Remember which MindWheel")
                 }
-                Button { app.showingMacPicker = true } label: { Label("Choose another MindWheel…", systemImage: "laptopcomputer") }
+                Button { app.showingMacPicker = true } label: { Label("Choose another MindWheel…", icon: "laptopcomputer") }
             } header: {
                 Text("Which MindWheel")
             } footer: {
@@ -57,20 +57,20 @@ struct ConnectionView: View {
             }
             LinksSettingSection()
             Section {
-                Button { navigate(.customise) } label: { Label("Customise…", systemImage: "slider.horizontal.3") }
+                Button { navigate(.customise) } label: { Label("Customise…", icon: "slider.horizontal.3") }
             } footer: {
                 Text("Each mode's tabs and Home, and the strips at the top of Factories and Work.")
             }
             Section("Notifications") {
                 Button {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
-                } label: { Label("Notification settings", systemImage: "bell.badge") }
+                } label: { Label("Notification settings", icon: "bell.badge") }
             }
             Section("Voice") {
                 Toggle("Keyless only (never the API engine)", isOn: Binding(get: { app.settings.keylessOnly }, set: { v in app.updateSettings { $0.keylessOnly = v } }))
                 Toggle("Loudspeaker when nothing is connected", isOn: Binding(get: { app.settings.speaker }, set: { v in app.updateSettings { $0.speaker = v } }))
                 NavigationLink("Speaking voice") { VoicePickerView() }
-                Button { navigate(.voiceSettings) } label: { Label("Voice API on the Mac", systemImage: "key") }
+                Button { navigate(.voiceSettings) } label: { Label("Voice API on the Mac", icon: "key") }
             }
         }
         .navigationTitle("Settings")
@@ -106,7 +106,7 @@ struct VoicePickerView: View {
         List {
             Section {
                 Button { app.updateSettings { $0.voiceIdentifier = nil } } label: {
-                    HStack { Text("Automatic").foregroundStyle(.primary); Spacer(); if app.settings.voiceIdentifier == nil { Image(systemName: "checkmark") } }
+                    HStack { Text("Automatic").foregroundStyle(.primary); Spacer(); if app.settings.voiceIdentifier == nil { Image(icon: "checkmark") } }
                 }
             } footer: {
                 Text("Better voices: Settings → Accessibility → Spoken Content → Voices, then download an Enhanced or Premium voice.")
@@ -127,7 +127,7 @@ struct VoicePickerView: View {
                                     Text(VoiceCatalog.qualityTitle(v.quality)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if app.settings.voiceIdentifier == v.identifier { Image(systemName: "checkmark") }
+                                if app.settings.voiceIdentifier == v.identifier { Image(icon: "checkmark") }
                             }
                         }
                     }
@@ -189,7 +189,7 @@ struct AlwaysAllowedSection: View {
                             if removing == t {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Button { remove(t) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(Brand.needsYou) }
+                                Button { remove(t) } label: { Image(icon: "minus.circle.fill").foregroundStyle(Brand.error) }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("Stop always allowing \(AlwaysAllow.describe(t))")
                             }

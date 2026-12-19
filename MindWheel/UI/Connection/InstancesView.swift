@@ -21,7 +21,7 @@ struct InstancesView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         if let problem {
-                            Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(Brand.needsYou)
+                            Label(problem, icon: "exclamationmark.circle").foregroundStyle(Brand.error)
                         }
                         if creating {
                             NewInstanceForm(mac: mac) { answer, name in
@@ -93,10 +93,10 @@ private struct InstanceRow: View {
                     }
                 }
             } icon: {
-                Image(systemName: "square.stack.3d.up")
+                Image(icon: "square.stack.3d.up")
             }
             if !i.exists {
-                Text("Its folder is gone from \(mac). Find it again or remove it on the Mac.").font(.caption).foregroundStyle(Brand.needsYou)
+                Text("Its folder is gone from \(mac). Find it again or remove it on the Mac.").font(.caption).foregroundStyle(Brand.error)
             }
             FlowLayout {
                 if open { Chip(text: "Open on \(mac)", color: Brand.done) }
@@ -134,7 +134,7 @@ private struct NewInstanceForm: View {
                 if let path {
                     Text(verbatim: path).font(.subheadline).foregroundStyle(.secondary)
                 } else {
-                    Text("None chosen yet.").font(.subheadline).foregroundStyle(tried ? Brand.needsYou : .secondary)
+                    Text("None chosen yet.").font(.subheadline).foregroundStyle(tried ? Brand.error : .secondary)
                 }
             }
             ButtonRow { Button(path == nil ? "Choose a folder" : "Choose another folder") { picking = true } }
@@ -145,7 +145,7 @@ private struct NewInstanceForm: View {
                 }
             }
             if let p = macProblem ?? (tried ? InstanceList.createProblem(name: name, path: path) : nil) {
-                Label(p, systemImage: "exclamationmark.circle").foregroundStyle(Brand.needsYou)
+                Label(p, icon: "exclamationmark.circle").foregroundStyle(Brand.error)
             }
             ButtonRow {
                 Button(busy ? "Creating…" : "Create instance", action: create).buttonStyle(.borderedProminent).disabled(busy)
@@ -201,7 +201,7 @@ struct InstanceFolderPicker: View {
                         .buttonStyle(.borderedProminent)
                         if let parent = listing.parent {
                             Button { path = parent } label: {
-                                Label { Text("Up").foregroundStyle(.primary) } icon: { Image(systemName: "arrow.up") }
+                                Label { Text("Up").foregroundStyle(.primary) } icon: { Image(icon: "arrow.up") }
                             }
                         }
                     }
@@ -209,7 +209,7 @@ struct InstanceFolderPicker: View {
                         TextField("Folder name", text: $newName)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.needsYou) }
+                        if let problem { Text(problem).font(.footnote).foregroundStyle(Brand.error) }
                         Button(making ? "Making…" : "Make it and use it") { make(in: listing.path) }
                             .disabled(making || newName.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -217,7 +217,7 @@ struct InstanceFolderPicker: View {
                         if listing.folders.isEmpty { ListEmptyState(text: "No folders in here.", systemImage: "folder") }
                         ForEach(listing.folders) { f in
                             Button { path = f.path } label: {
-                                Label { Text(f.name).foregroundStyle(.primary) } icon: { Image(systemName: "folder") }
+                                Label { Text(f.name).foregroundStyle(.primary) } icon: { Image(icon: "folder") }
                             }
                         }
                     }
@@ -263,7 +263,7 @@ struct MacMindWheelSection: View {
                                     Text("Open: \(i.name)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
-                        } icon: { Image(systemName: "square.stack.3d.up") }
+                        } icon: { Image(icon: "square.stack.3d.up") }
                     }
                 }
                 if app.connection.state.isConnected && app.updates.available(app) {
@@ -273,7 +273,7 @@ struct MacMindWheelSection: View {
                                 Text("Update MindWheel").foregroundStyle(.primary)
                                 if let v = app.connection.lastHello?.appVersion { Text("Running \(v)").font(.caption).foregroundStyle(.secondary) }
                             }
-                        } icon: { Image(systemName: "arrow.down.circle") }
+                        } icon: { Image(icon: "arrow.down.circle") }
                     }
                 }
                 ButtonRow {

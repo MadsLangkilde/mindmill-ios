@@ -146,7 +146,7 @@ struct LinksSettingSection: View {
                     ForEach(OpenLinks.allCases, id: \.self) { o in
                         let title = o == .browser ? "In Safari" : o.title
                         if o == current {
-                            Button { } label: { Label(title, systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+                            Button { } label: { Label(title, icon: "checkmark") }.buttonStyle(.borderedProminent)
                         } else {
                             Button(title) { app.updateSettings { $0.linkOpening = o.rawValue } }.buttonStyle(.bordered)
                         }

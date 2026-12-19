@@ -18,10 +18,10 @@ struct MeetingsView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 ButtonRow {
-                    Button { navigate(.macMeeting) } label: { Label("On the Mac", systemImage: "desktopcomputer") }
+                    Button { navigate(.macMeeting) } label: { Label("On the Mac", icon: "desktopcomputer") }
                         .buttonStyle(.borderedProminent)
                     Button { navigate(.liveMeeting) } label: {
-                        Label(recorder.state.isLive ? "Back to the phone meeting" : "On this phone", systemImage: "waveform")
+                        Label(recorder.state.isLive ? "Back to the phone meeting" : "On this phone", icon: "waveform")
                     }
                 }
             } header: {
@@ -51,13 +51,13 @@ struct MeetingsView: View {
     private var dayPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
-                Button { day = day.adding(-1) } label: { Image(systemName: "chevron.left").padding(6) }
+                Button { day = day.adding(-1) } label: { Image(icon: "chevron.left").padding(6) }
                     .accessibilityLabel("Day before")
                 Text(day.title())
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
-                Button { day = day.adding(1) } label: { Image(systemName: "chevron.right").padding(6) }
+                Button { day = day.adding(1) } label: { Image(icon: "chevron.right").padding(6) }
                     .accessibilityLabel("Day after")
             }
             .buttonStyle(.borderless)
@@ -147,12 +147,12 @@ struct MeetingDetailView: View {
                     Text(d.title ?? title).font(.title2.bold())
                     if d.canEditNotes(id: id, notesSupported: MeetingNotesAvailability.shared.supported(app) == true) {
                         ButtonRow {
-                            Button { navigate(.meetingNote(id: id, title: d.title ?? title)) } label: { Label("Edit notes", systemImage: "square.and.pencil") }
+                            Button { navigate(.meetingNote(id: id, title: d.title ?? title)) } label: { Label("Edit notes", icon: "square.and.pencil") }
                         }
                     }
                     if let n = d.stateNotice {
-                        Label(n, systemImage: d.state == "live" ? "record.circle" : "hourglass")
-                            .foregroundStyle(d.state == "live" ? Brand.needsYou : Brand.running)
+                        Label(n, icon: d.state == "live" ? "record.circle" : "hourglass")
+                            .foregroundStyle(d.state == "live" ? Brand.error : Brand.running)
                     }
                 }
                 if let body = d.body {

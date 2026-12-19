@@ -60,10 +60,10 @@ struct LiveMeetingView: View {
 
     private func recording(_ s: LiveMeetingState) -> some View {
         Section {
-            Label(s.recordingText, systemImage: "record.circle")
-                .foregroundStyle(Brand.needsYou)
+            Label(s.recordingText, icon: "record.circle")
+                .foregroundStyle(Brand.error)
             if let waiting = recorder.outbox.waitingText {
-                Label(waiting, systemImage: "icloud.slash").font(.subheadline).foregroundStyle(.secondary)
+                Label(waiting, icon: "icloud.slash").font(.subheadline).foregroundStyle(.secondary)
             }
             Button {
                 Task { await recorder.stop() }

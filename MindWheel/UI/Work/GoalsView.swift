@@ -19,8 +19,8 @@ struct GoalsView: View {
                 Section {
                     Text("Your goals, and how they are going.").foregroundStyle(.secondary)
                     ButtonRow {
-                        Button { creating = true } label: { Label("New goal", systemImage: "plus") }.buttonStyle(.borderedProminent)
-                        Button { navigate(.allActions(area: "Reminders and Goals")) } label: { Label("More in Reminders and Goals", systemImage: "bolt") }
+                        Button { creating = true } label: { Label("New goal", icon: "plus") }.buttonStyle(.borderedProminent)
+                        Button { navigate(.allActions(area: "Reminders and Goals")) } label: { Label("More in Reminders and Goals", icon: "bolt") }
                     }
                 }
                 if goals.isEmpty { ListEmptyState(text: "No goals yet.", systemImage: "flag", detail: "Add one with New goal.") }
@@ -108,7 +108,7 @@ private struct GoalSheet: View {
                         run("goal.coach", jsonOf(("id", goal.id), ("text", trimmed(question)))) { question = "" }
                     }
                     .disabled(busy || trimmed(question).isEmpty)
-                    if let coachSaid { Label(coachSaid, systemImage: "checkmark.circle").foregroundStyle(Brand.done) }
+                    if let coachSaid { Label(coachSaid, icon: "checkmark.circle").foregroundStyle(Brand.done) }
                 } header: {
                     Text("Coach")
                 } footer: {
@@ -125,9 +125,9 @@ private struct GoalSheet: View {
                 }
                 Section {
                     Button { Task { await app.runAndReport("app.show", jsonOf(("screen", "goals"), ("id", goal.id))) } } label: {
-                        Label("Show on the Mac", systemImage: "macwindow")
+                        Label("Show on the Mac", icon: "macwindow")
                     }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete goal", systemImage: "trash") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label("Delete goal", icon: "trash") }
                 }
             }
             .navigationTitle("Goal")

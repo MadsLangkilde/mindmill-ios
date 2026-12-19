@@ -1,92 +1,113 @@
-import XCTest
+import Foundation
+import Testing
 @testable import MindWheelCore
 
-final class PastedTextTests: XCTestCase {
+struct PastedTextTests {
     let long = (1...12).map { "line \($0)" }.joined(separator: "\n")
 
-    func testLongPastesBecomeChips() {
-        XCTAssertTrue(PastedText.isLong(long))
-        XCTAssertTrue(PastedText.isLong((1...8).map(String.init).joined(separator: "\n")))
-        XCTAssertFalse(PastedText.isLong((1...7).map(String.init).joined(separator: "\n")))
-        XCTAssertFalse(PastedText.isLong("a short\nanswer"))
-        XCTAssertTrue(PastedText.isLong(String(repeating: "x", count: 800)))
-        XCTAssertFalse(PastedText.isLong(String(repeating: "x", count: 799)))
+    @Test func longPastesBecomeTokens() {
+        #expect(PastedText.isLong(long))
+        #expect(!PastedText.isLong("a short\nanswer"))
+        #expect(PastedText.isLong(String(repeating: "x", count: 900)))
+        #expect(PastedText(long).label == "Pasted text · 12 lines")
+        #expect(PastedText("one\n").label == "Pasted text · 1 line")
+        #expect(PastedText(long, number: 2).token == "[Pasted text #2 · 12 lines]")
+        let first = PastedText.next(long, after: [])
+        #expect(first.number == 1 && PastedText.next(long, after: [first, PastedText(long, number: 4)]).number == 5)
     }
 
-    func testLinesAreCountedWithoutTheNewlinesAtTheEnds() {
-        XCTAssertEqual(PastedText.lineCount("\n\none\ntwo\n\n"), 2)
-        XCTAssertEqual(PastedText.lineCount("one\n\nthree"), 3)
-        XCTAssertEqual(PastedText.lineCount("\n\n"), 0)
-        XCTAssertEqual(PastedText(long).label, "Pasted text · 12 lines")
-        XCTAssertEqual(PastedText("one\n").label, "Pasted text · 1 line")
+    @Test func theBlockFormatIsExact() {
+        let p = PastedText("a\nb\n", number: 1)
+        #expect(p.block == "<pasted-text lines=\"2\">\na\nb\n</pasted-text>")
+        let sent = PastedText.message(withTokens: "Look at \(p.token) please", pastes: [p])
+        #expect(sent == "Look at\n<pasted-text lines=\"2\">\na\nb\n</pasted-text>\nplease")
+        #expect(PastedText.message(withTokens: "Before\n\(p.token)\nAfter", pastes: [p])
+            == "Before\n<pasted-text lines=\"2\">\na\nb\n</pasted-text>\nAfter")
     }
 
-    func testTheMessageHasTheTextAndTheConversationShowsTheChip() {
-        let p = [PastedText(long)]
-        XCTAssertEqual(PastedText.message(typed: "Look at this:", pastes: p), "Look at this:\n\n" + long)
-        XCTAssertEqual(PastedText.message(typed: "  ", pastes: p), long)
-        XCTAssertEqual(PastedText.message(typed: " hi ", pastes: [PastedText("\n\n  a\nb\n\n"), PastedText("\n")]), "hi\n\n  a\nb")
-        XCTAssertEqual(PastedText.display(typed: "Look at this:", pastes: p), "Look at this:\n📋 Pasted text · 12 lines")
-        XCTAssertEqual(PastedText.display(typed: "", pastes: p + [PastedText("x\ny")]), "📋 Pasted text · 12 lines\n📋 Pasted text · 2 lines")
+    @Test func aMessageRoundTripsToItsSegments() {
+        let p = PastedText(long, number: 1)
+        let sent = PastedText.message(withTokens: "Look at this:\n\(p.token)\nWhat is wrong?", pastes: [p])
+        #expect(PastedText.segments(of: sent) == [.text("Look at this:"), .paste(text: long, lines: 12), .text("What is wrong?")])
+        #expect(PastedText.segments(of: PastedText.message(withTokens: p.token, pastes: [p])) == [.paste(text: long, lines: 12)])
+        #expect(PastedText.segments(of: "Just words") == [.text("Just words")])
+        #expect(!PastedText.hasBlocks("Just words") && PastedText.hasBlocks(sent))
+        #expect(PastedText.plain(sent) == "Look at this:\n[Pasted text · 12 lines]\nWhat is wrong?")
     }
 
-    func testALongInsertIsTakenOutOfTheBox() throws {
-        let r = try XCTUnwrap(PastedText.takeLongInsert(old: "Hi ", new: "Hi " + long))
-        XCTAssertEqual(r.kept, "Hi ")
-        XCTAssertEqual(r.pasted, long)
-        let mid = try XCTUnwrap(PastedText.takeLongInsert(old: "ab", new: "a" + long + "b"))
-        XCTAssertEqual(mid.kept, "ab")
-        XCTAssertEqual(mid.pasted, long)
-        XCTAssertNil(PastedText.takeLongInsert(old: "Hi", new: "Hi there"))
-        XCTAssertNil(PastedText.takeLongInsert(old: "abc", new: "x" + long))
-        XCTAssertNil(PastedText.takeLongInsert(old: long + "!", new: long))
+    @Test func severalPastesKeepTheirPlaces() {
+        let a = PastedText(long, number: 1)
+        let b = PastedText.next("x\ny\nz\n1\n2\n3\n4\n5", after: [a])
+        let sent = PastedText.message(withTokens: "\(a.token) then \(b.token) end", pastes: [a, b])
+        #expect(PastedText.segments(of: sent) == [.paste(text: long, lines: 12), .text("then"),
+                                                  .paste(text: "x\ny\nz\n1\n2\n3\n4\n5", lines: 8), .text("end")])
     }
 
-    func testAPendingMessageShowsItsDisplayAndSendsItsText() throws {
-        var log = ChatLog()
-        let k = log.addPending("Look\n\n" + long, display: "Look\n📋 Pasted text · 12 lines")
-        XCTAssertEqual(log.items.last?.text, "Look\n📋 Pasted text · 12 lines")
-        log.failPending(key: k)
-        let again = try XCTUnwrap(log.retryPending(key: k))
-        XCTAssertEqual(again.text, "Look\n\n" + long)
-        XCTAssertEqual(again.display, "Look\n📋 Pasted text · 12 lines")
-        let plain = log.addPending("hi")
-        XCTAssertNil(log.retryPending(key: plain)?.display)
-    }
-}
-
-final class CaptureBlockTests: XCTestCase {
-    func testACaptureBlockBecomesItsLinks() {
-        let reply = "Open it below.\n\n```capture\nhttps://example.com/a\n  https://example.com/b  \nnot a link\n```"
-        XCTAssertEqual(ReplyParts.parse(reply), [.text("Open it below."), .capture(["https://example.com/a", "https://example.com/b"])])
-        XCTAssertEqual(ReplyParts.parse("Hm.\n```capture\n```"), [.text("Hm.")])
-        XCTAssertEqual(ReplyParts.condensed(reply), "Open it below.\nhttps://example.com/a\nhttps://example.com/b")
+    @Test func aClosingTagInsideIsEscaped() {
+        let tricky = "<pasted-text lines=\"1\">\nfake\n</pasted-text>\nmore"
+        let p = PastedText(tricky, number: 1)
+        #expect(p.block.contains("<\\/pasted-text>\nmore\n</pasted-text>"))
+        #expect(PastedText.segments(of: PastedText.message(withTokens: p.token, pastes: [p])) == [.paste(text: tricky, lines: 4)])
     }
 
-    func testChoicesBeforeACaptureBlockStillAsk() {
-        let reply = "Which?\n```choices\nA\nB\n```\n```capture\nhttps://example.com\n```"
-        XCTAssertEqual(ReplyParts.trailing(reply)?.options.map(\.label), ["A", "B"])
+    @Test func aDeletedTokenDropsItsPaste() {
+        let a = PastedText(long, number: 1), b = PastedText(long, number: 2)
+        let typed = "Only \(b.token)"
+        #expect(PastedText.kept([a, b], in: typed) == [b])
+        let sent = PastedText.message(withTokens: typed, pastes: [a, b])
+        #expect(PastedText.segments(of: sent) == [.text("Only"), .paste(text: long, lines: 12)])
+        #expect(!sent.contains("[Pasted text"))
     }
 
-    func testACaptureBlockIsNotSaid() {
-        XCTAssertFalse(SpokenText.of("Open it.\n```capture\nhttps://example.com\n```", language: .en).contains("example"))
-    }
-}
-
-final class PageShareTests: XCTestCase {
-    func testThePageTextGoesToTheSession() throws {
-        let p = try XCTUnwrap(PageShare.of(#"{"title":" Plan ","text":"one two"}"#, url: "https://example.com/doc"))
-        XCTAssertEqual(p.title, "Plan")
-        let params = p.params(session: "s1")
-        XCTAssertEqual(params.string("id"), "s1")
-        XCTAssertEqual(params.string("url"), "https://example.com/doc")
-        XCTAssertEqual(params.string("title"), "Plan")
-        XCTAssertEqual(params.string("text"), "one two")
-        XCTAssertNil(PageShare.of(#"{"title":"","text":"x"}"#, url: "u")?.params(session: "s").string("title"))
+    @Test func aSentMessageComesBackAsTokens() {
+        let p = PastedText(long, number: 1)
+        let sent = PastedText.message(withTokens: "See \(p.token) now", pastes: [p])
+        let back = PastedText.editable(sent, after: [PastedText(long, number: 3)])
+        #expect(back.text == "See\n[Pasted text #4 · 12 lines]\nnow")
+        #expect(back.pastes.map(\.text) == [long] && back.pastes.map(\.number) == [4])
+        #expect(PastedText.message(withTokens: back.text, pastes: back.pastes) == PastedText.message(withTokens: "See\n" + back.pastes[0].token + "\nnow", pastes: back.pastes))
     }
 
-    func testAPageWithoutTextIsNotShared() {
-        XCTAssertNil(PageShare.of(#"{"title":"Sign in","text":"  \n"}"#, url: "u"))
-        XCTAssertNil(PageShare.of("not json", url: "u"))
+    @Test func anUnclosedBlockIsJustText() {
+        let broken = "<pasted-text lines=\"3\">\na\nb"
+        #expect(PastedText.segments(of: broken) == [.text(broken)])
+    }
+
+    @Test func aLongInsertIsTakenOutOfTheBox() throws {
+        let r = try #require(PastedText.takeLongInsert(old: "Hi ", new: "Hi " + long))
+        #expect(r.kept == "Hi " && r.pasted == long)
+        let mid = try #require(PastedText.takeLongInsert(old: "ab", new: "a" + long + "b"))
+        #expect(mid.kept == "ab" && mid.pasted == long)
+        #expect(PastedText.takeLongInsert(old: "Hi", new: "Hi there") == nil)
+        #expect(PastedText.takeLongInsert(old: "abc", new: "x" + long) == nil)
+    }
+
+    @Test func aPasteBecomesATokenWhereItLanded() {
+        let earlier = PastedText(long, number: 1)
+        let made = PastedText.tokenize(old: "before  after", new: "before " + long + " after", after: [earlier])
+        #expect(made?.paste.number == 2)
+        #expect(made?.text == "before [Pasted text #2 · 12 lines] after")
+        #expect(made?.paste.text == long)
+        #expect(PastedText.tokenize(old: "a", new: "ab", after: []) == nil)
+        let sent = PastedText.message(withTokens: made!.text, pastes: [made!.paste])
+        #expect(sent == "before\n" + made!.paste.block + "\nafter")
+    }
+
+    @Test func backspaceIntoATokenTakesTheWholeToken() {
+        let p = PastedText(long, number: 1)
+        let box = "see " + p.token + " please"
+        let backspaced = "see " + String(p.token.dropLast()) + " please"
+        #expect(PastedText.wholeTokens(old: box, new: backspaced, pastes: [p]) == "see  please")
+        #expect(PastedText.kept([p], in: "see  please").isEmpty)
+        #expect(PastedText.wholeTokens(old: box, new: "see " + p.token + " pleas", pastes: [p]) == nil, "an edit beside it leaves it")
+        #expect(PastedText.wholeTokens(old: box, new: "see  please", pastes: [p]) == nil, "the whole token already went")
+    }
+
+    @Test func spacesBesideATokenGoAndTextIsTrimmedAtTheBlock() {
+        let p = PastedText("a\nb", number: 1)
+        let sent = PastedText.message(withTokens: "Why does \t" + p.token + "  fail?", pastes: [p])
+        #expect(sent == "Why does\n" + p.block + "\nfail?")
+        let padded = "Why does  \n\n" + p.block + "\n\n  fail?  "
+        #expect(PastedText.segments(of: padded) == [.text("Why does"), .paste(text: "a\nb", lines: 2), .text("fail?")])
     }
 }

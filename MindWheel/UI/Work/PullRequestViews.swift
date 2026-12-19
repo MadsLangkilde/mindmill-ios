@@ -32,7 +32,7 @@ struct PullRequestsView: View {
                     }
                 }
                 Section {
-                    Button { navigate(.allActions(area: "Pull Requests")) } label: { Label("Pull request actions", systemImage: "bolt") }
+                    Button { navigate(.allActions(area: "Pull Requests")) } label: { Label("Pull request actions", icon: "bolt") }
                 }
             }
         }
@@ -85,7 +85,7 @@ struct PullRequestView: View {
                 if !pr.blockers.isEmpty {
                     Section("Not ready to complete") {
                         ForEach(pr.blockers, id: \.self) { b in
-                            Label(b, systemImage: "hourglass").foregroundStyle(Brand.needsYou)
+                            Label(b, icon: "hourglass").foregroundStyle(Brand.error)
                         }
                     }
                 }
@@ -97,7 +97,7 @@ struct PullRequestView: View {
                                 Text(r.name)
                                 if r.required { Text("required").font(.caption).foregroundStyle(.secondary) }
                                 Spacer(minLength: 8)
-                                Text(r.voteName).font(.subheadline).foregroundStyle(r.vote > 0 ? Brand.done : r.vote < 0 ? Brand.needsYou : .secondary)
+                                Text(r.voteName).font(.subheadline).foregroundStyle(r.vote > 0 ? Brand.done : r.vote < 0 ? Brand.error : .secondary)
                             }
                         }
                     }
@@ -169,19 +169,19 @@ struct PullRequestView: View {
         Section {
             ButtonRow {
                 if pr.canComplete {
-                    Button { completing = false } label: { Label("Complete…", systemImage: "checkmark.circle") }.buttonStyle(.borderedProminent)
+                    Button { completing = false } label: { Label("Complete…", icon: "checkmark.circle") }.buttonStyle(.borderedProminent)
                 } else if !pr.autoComplete {
-                    Button { completing = true } label: { Label("Complete when ready…", systemImage: "clock") }
+                    Button { completing = true } label: { Label("Complete when ready…", icon: "clock") }
                 }
                 if pr.autoComplete {
-                    Button { run("pr.autocomplete.cancel", jsonOf(("id", id))) } label: { Label("Cancel auto-complete", systemImage: "xmark.circle") }
+                    Button { run("pr.autocomplete.cancel", jsonOf(("id", id))) } label: { Label("Cancel auto-complete", icon: "xmark.circle") }
                 }
                 Menu {
                     ForEach(PullRequest.votes, id: \.0) { v in
                         Button(v.1) { run("pr.vote", jsonOf(("id", id), ("vote", v.0))) }
                     }
                 } label: {
-                    Label("Vote", systemImage: "hand.thumbsup")
+                    Label("Vote", icon: "hand.thumbsup")
                 }
                 if pr.openThreads > 0 {
                     Menu {
@@ -189,20 +189,20 @@ struct PullRequestView: View {
                             Button(m.1) { run("pr.comments.handle", jsonOf(("id", id), ("mode", m.0))) }
                         }
                     } label: {
-                        Label("Handle the comments", systemImage: "sparkles")
+                        Label("Handle the comments", icon: "sparkles")
                     }
                 }
                 if pr.hasConflicts {
-                    Button { run("pr.conflicts", jsonOf(("id", id))) } label: { Label("Resolve conflicts", systemImage: "arrow.triangle.merge") }
+                    Button { run("pr.conflicts", jsonOf(("id", id))) } label: { Label("Resolve conflicts", icon: "arrow.triangle.merge") }
                 }
                 if pr.buildFailed {
-                    Button { run("pr.build.fix", jsonOf(("id", id))) } label: { Label("Fix the build", systemImage: "wrench.and.screwdriver") }
+                    Button { run("pr.build.fix", jsonOf(("id", id))) } label: { Label("Fix the build", icon: "wrench.and.screwdriver") }
                 }
                 if pr.hasBuild {
-                    Button { run("pr.build.rerun", jsonOf(("id", id))) } label: { Label("Run the build again", systemImage: "arrow.clockwise") }
+                    Button { run("pr.build.rerun", jsonOf(("id", id))) } label: { Label("Run the build again", icon: "arrow.clockwise") }
                 }
                 if let url = URL(string: pr.url), !pr.url.isEmpty {
-                    Button { openURL(url) } label: { Label("Open in browser", systemImage: "arrow.up.right.square") }
+                    Button { openURL(url) } label: { Label("Open in browser", icon: "arrow.up.right.square") }
                 }
             }
             .disabled(busy)
@@ -297,7 +297,7 @@ private struct CompletePullRequestSheet: View {
                 }
                 if !pr.canComplete {
                     Section {
-                        ForEach(pr.blockers, id: \.self) { Label($0, systemImage: "hourglass").foregroundStyle(Brand.needsYou) }
+                        ForEach(pr.blockers, id: \.self) { Label($0, icon: "hourglass").foregroundStyle(Brand.error) }
                     } header: {
                         Text("Not ready to complete now")
                     } footer: {

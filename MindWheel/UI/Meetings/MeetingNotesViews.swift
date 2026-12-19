@@ -42,14 +42,14 @@ struct MeetingNotesEntry: View {
                 Section {
                     Button { navigate(.meetingNotes) } label: {
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: "note.text").font(.title3).foregroundStyle(Brand.accent).frame(width: 28)
+                            Image(icon: "note.text").font(.title3).foregroundStyle(Brand.accent).frame(width: 28)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Meeting notes").font(.body.weight(.medium)).foregroundStyle(.primary)
                                 Text("Every meeting's summary and notes, by type and date. Read and edit them.")
                                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(icon: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
                 }
@@ -70,10 +70,10 @@ private struct NotesFilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if selected && systemImage == nil { Image(systemName: "checkmark").imageScale(.small) }
-                if let systemImage { Image(systemName: systemImage).imageScale(.small) }
+                if selected && systemImage == nil { Image(icon: "checkmark").imageScale(.small) }
+                if let systemImage { Image(icon: systemImage).imageScale(.small) }
                 Text(title).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
-                if let trailingImage { Image(systemName: trailingImage).imageScale(.small) }
+                if let trailingImage { Image(icon: trailingImage).imageScale(.small) }
             }
         }
         .buttonStyle(.bordered)
@@ -123,10 +123,10 @@ struct MeetingNotesView: View {
 
     @ViewBuilder private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(icon: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Search meeting notes", text: $query).textInputAutocapitalization(.never)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                Button { query = "" } label: { Image(icon: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Clear the search")
             }
@@ -286,10 +286,10 @@ private struct MonthCalendar: View {
         let today = MeetingDay.today()
         VStack(spacing: 2) {
             HStack {
-                Button { month = month.adding(-1) } label: { Image(systemName: "chevron.left").padding(8) }
+                Button { month = month.adding(-1) } label: { Image(icon: "chevron.left").padding(8) }
                     .accessibilityLabel("Month before")
                 Text(month.title()).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
-                Button { month = month.adding(1) } label: { Image(systemName: "chevron.right").padding(8) }
+                Button { month = month.adding(1) } label: { Image(icon: "chevron.right").padding(8) }
                     .accessibilityLabel("Month after")
             }
             .buttonStyle(.borderless)

@@ -117,9 +117,9 @@ private struct SuggestionCard: View {
             .disabled(busy)
             .padding(.top, 4)
             if let failure {
-                Label(failure, systemImage: "exclamationmark.triangle")
+                Label(failure, icon: "exclamationmark.triangle")
                     .font(.footnote)
-                    .foregroundStyle(Brand.needsYou)
+                    .foregroundStyle(Brand.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -141,7 +141,7 @@ struct SharingRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: sharing.shared ? "person.2" : "lock").foregroundStyle(.secondary)
+            Image(icon: sharing.shared ? "person.2" : "lock").foregroundStyle(.secondary)
             Text(sharing.title).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             if sharing.canChange {
                 Button(sharing.shared ? "Make private" : "Share") {

@@ -27,7 +27,7 @@ struct UpdateMindWheelView: View {
                     if let t = latest.title { Text(t).font(.subheadline.weight(.semibold)) }
                     if latest.beta { Chip(text: "Beta", color: Brand.accent(app.mode)) }
                     ForEach(Array(latest.notes.enumerated()), id: \.offset) { _, n in
-                        Label { Text(n).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "sparkle").foregroundStyle(Brand.accent(app.mode)) }
+                        Label { Text(n).fixedSize(horizontal: false, vertical: true) } icon: { Image(icon: "sparkle").foregroundStyle(Brand.accent(app.mode)) }
                             .font(.subheadline)
                     }
                     if c.canInstall {
@@ -48,7 +48,7 @@ struct UpdateMindWheelView: View {
                     Task { await updates.refresh() }
                 } label: {
                     HStack {
-                        Label("Check now", systemImage: "arrow.clockwise")
+                        Label("Check now", icon: "arrow.clockwise")
                         if updates.checking { Spacer(); ProgressView().controlSize(.small) }
                     }
                 }
@@ -115,10 +115,10 @@ struct UpdateProgressView: View {
     private func icon(_ s: UpdateFlow.Step) -> some View {
         switch s {
         case .done:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(Brand.done)
+            Image(icon: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(Brand.done)
                 .transition(.scale.combined(with: .opacity))
         case .failed:
-            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundStyle(Brand.needsYou)
+            Image(icon: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundStyle(Brand.error)
         default:
             BrandMark(size: 64)
                 .rotationEffect(.degrees(spin ? 360 : 0))

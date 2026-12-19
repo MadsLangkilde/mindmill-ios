@@ -39,8 +39,8 @@ struct BuildHomeView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     QuickActions {
-                        Button { navigate(.newSession(space: "build", ask: false)) } label: { Label("New session", systemImage: "plus") }
-                        if app.quickWork { Button { navigate(.newTask()) } label: { Label("New task", systemImage: "checklist") } }
+                        Button { navigate(.newSession(space: "build", ask: false)) } label: { Label("New session", icon: "plus") }
+                        if app.quickWork { Button { navigate(.newTask()) } label: { Label("New task", icon: "checklist") } }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -145,7 +145,7 @@ struct StatGrid: View {
                 Button { navigate(s.route) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Image(systemName: s.symbol)
+                            Image(icon: s.symbol)
                             Spacer()
                             Circle().fill(s.status == .idle ? Color.secondary.opacity(0.5) : s.status.color).frame(width: 8, height: 8)
                         }
@@ -175,7 +175,7 @@ struct AskCard: View {
         Button { navigate(.newSession(space: "plan")) } label: {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Ask MindWheel", systemImage: "sparkles").font(.title3.bold())
+                    Label("Ask MindWheel", icon: "sparkles").font(.title3.bold())
                     Text("Anything the Mac can do: start a meeting, find a decision, set up a factory. Type or dictate.")
                         .font(.subheadline)
                         .multilineTextAlignment(.leading)
@@ -232,7 +232,7 @@ struct MeetingsToday: View {
                                         let o = await app.runAndReport("meeting.mac.start", jsonOf(("event", ev.id)))
                                         if o?.ok == true { navigate(.macMeeting) }
                                     }
-                                } label: { Label("Start on Mac", systemImage: "video") }
+                                } label: { Label("Start on Mac", icon: "video") }
                                 .buttonStyle(.borderedProminent)
                                 .padding(.top, 4)
                             }
@@ -284,7 +284,7 @@ struct MeetingRow: View {
             } else if event.canStart {
                 Button {
                     Task { await app.runAndReport("meeting.mac.start", jsonOf(("event", event.id), ("scope", app.currentScope))) }
-                } label: { Label("Start on Mac", systemImage: "play.fill") }
+                } label: { Label("Start on Mac", icon: "play.fill") }
                 .buttonStyle(.bordered)
             }
         }
@@ -306,7 +306,7 @@ struct SessionLine: View {
     private var line: some View {
         Button { navigate(.sessionChat(id: session.id, title: session.title)) } label: {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: session.incognito ? "eye.slash" : "bubble.left")
+                Image(icon: session.incognito ? "eye.slash" : "bubble.left")
                     .foregroundStyle(status.color)
                     .frame(width: 36, height: 36)
                     .background(status.color.opacity(0.14), in: Circle())
@@ -456,7 +456,7 @@ struct MoreView: View {
 
     private func label(_ r: Row) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: r.symbol)
+            Image(icon: r.symbol)
                 .foregroundStyle(Brand.accent(mode))
                 .frame(width: 36, height: 36)
                 .background(Brand.accent(mode).opacity(0.1), in: Circle())

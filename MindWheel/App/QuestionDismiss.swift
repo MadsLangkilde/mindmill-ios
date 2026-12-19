@@ -19,7 +19,7 @@ struct DismissQuestionButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(minWidth: 28, minHeight: 28) }
+        Button(action: action) { Image(icon: "xmark").font(.footnote.weight(.semibold)).frame(minWidth: 28, minHeight: 28) }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .disabled(!enabled)
@@ -46,7 +46,7 @@ struct ArchiveAskCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Brand.needsYou.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .background(Brand.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -74,7 +74,7 @@ struct TrustAskCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Brand.needsYou.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .background(Brand.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

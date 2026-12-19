@@ -42,7 +42,7 @@ struct PreviewsBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { open() } label: {
-                Label(previews.heading, systemImage: "rectangle.on.rectangle.angled")
+                Label(previews.heading, icon: "rectangle.on.rectangle.angled")
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -174,8 +174,8 @@ struct SessionNeedsYouCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Brand.needsYou.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.needsYou.opacity(0.35), lineWidth: 1))
+        .background(Brand.attention.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Brand.attention.opacity(0.35), lineWidth: 1))
         .disabled(dismissing)
         .task(id: "\(session.id)#\(session.updated)") { await load() }
     }
@@ -188,7 +188,7 @@ struct SessionNeedsYouCard: View {
                 .textFieldStyle(.roundedBorder)
                 .submitLabel(.send)
                 .onSubmit(sendOwn)
-            Button(action: sendOwn) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+            Button(action: sendOwn) { Image(icon: "arrow.up.circle.fill").font(.title2) }
                 .disabled(own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send your answer")
         }

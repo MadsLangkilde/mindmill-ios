@@ -57,9 +57,9 @@ struct FactoriesView: View {
                     Text("A factory takes work items, builds them in sessions and opens pull requests, asking you when it needs to.")
                         .foregroundStyle(.secondary)
                     ButtonRow {
-                        Button { navigate(.factoryEditor(id: nil, duplicate: false)) } label: { Label("New factory", systemImage: "plus") }
+                        Button { navigate(.factoryEditor(id: nil, duplicate: false)) } label: { Label("New factory", icon: "plus") }
                             .buttonStyle(.borderedProminent)
-                        Button { navigate(.allActions(area: "Factories")) } label: { Label("Factory actions", systemImage: "bolt") }
+                        Button { navigate(.allActions(area: "Factories")) } label: { Label("Factory actions", icon: "bolt") }
                     }
                 }
                 if factories.isEmpty {
@@ -125,12 +125,12 @@ private struct FactoryCard: View {
                     }
                     .buttonStyle(.plain)
                     Menu {
-                        Button { navigate(.factoryEditor(id: f.id, duplicate: false)) } label: { Label("Edit", systemImage: "pencil") }
-                        Button(action: settings) { Label("Run settings", systemImage: "slider.horizontal.3") }
-                        Button { navigate(.factoryEditor(id: f.id, duplicate: true)) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-                        Button(role: .destructive, action: delete) { Label("Delete", systemImage: "trash") }
+                        Button { navigate(.factoryEditor(id: f.id, duplicate: false)) } label: { Label("Edit", icon: "pencil") }
+                        Button(action: settings) { Label("Run settings", icon: "slider.horizontal.3") }
+                        Button { navigate(.factoryEditor(id: f.id, duplicate: true)) } label: { Label("Duplicate", icon: "plus.square.on.square") }
+                        Button(role: .destructive, action: delete) { Label("Delete", icon: "trash") }
                     } label: {
-                        Image(systemName: "ellipsis.circle").imageScale(.large)
+                        Image(icon: "ellipsis.circle").imageScale(.large)
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("More for \(f.name)")
@@ -184,7 +184,7 @@ private struct FactorySettingsSheet: View {
                     WorkChoice(label: "Runs", selection: runs, choices: [("keep", "As it is set now"), ("untilStopped", "Until I stop it"), ("hours", "For a number of hours")]) { runs = $0 }
                     if runs == "hours" {
                         TextField("Hours", text: $hours).keyboardType(.decimalPad)
-                        if (hoursValue ?? 0) <= 0 { Text("The number of hours must be more than 0.").font(.caption).foregroundStyle(Brand.needsYou) }
+                        if (hoursValue ?? 0) <= 0 { Text("The number of hours must be more than 0.").font(.caption).foregroundStyle(Brand.error) }
                     }
                 } footer: {
                     Text("For everything else, edit the factory.")
